@@ -15,7 +15,22 @@ describe('studentIdParser', () => {
         degreeCode: 'b',
         degree: 'Bachelor',
         number: '032',
+        faculty: 'compsci',
       });
+    });
+
+    test('ordnet Studiengänge der richtigen Fakultät zu', () => {
+      expect(parseStudentId('el24b001').faculty).toBe('electronic');
+      expect(parseStudentId('mb24b001').faculty).toBe('industrial');
+      expect(parseStudentId('be24b001').faculty).toBe('lifescience');
+      expect(parseStudentId('se24m001').faculty).toBe('compsci');
+      expect(parseStudentId('xy24b001').faculty).toBe('unbekannt');
+    });
+
+    test('jedes Kürzel gehört höchstens zu einer Fakultät', () => {
+      const { faculties } = require('../src/config/studyPrograms.json');
+      const all = Object.values(faculties).flatMap((f) => f.programs);
+      expect(new Set(all).size).toBe(all.length);
     });
 
     test('akzeptiert Großschreibung und Leerzeichen', () => {

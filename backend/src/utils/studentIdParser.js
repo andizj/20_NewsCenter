@@ -6,7 +6,16 @@
  *
  */
 
-const { studyPrograms: STUDY_PROGRAMS, degrees: DEGREES } = require("../config/studyPrograms.json");
+const {
+  studyPrograms: STUDY_PROGRAMS,
+  degrees: DEGREES,
+  faculties: FACULTIES,
+} = require("../config/studyPrograms.json");
+
+/** Studiengangskürzel (z.B. "BIF") → Fakultätsschlüssel (z.B. "compsci"). */
+const PROGRAM_TO_FACULTY = Object.fromEntries(
+  Object.entries(FACULTIES).flatMap(([key, { programs }]) => programs.map((p) => [p, key]))
+);
 
 const STUDENT_ID_REGEX = /^[a-zA-Z]{2}\d{2}[a-zA-Z]\d{3}$/;
 
@@ -41,7 +50,24 @@ function parseStudentId(rawId) {
     degreeCode,
     degree: lookup(DEGREES, degreeCode.toUpperCase()),
     number,
+    faculty: lookup(PROGRAM_TO_FACULTY, programKey),
   };
 }
 
-module.exports = { parseStudentId };
+/** Anzeigename einer Fakultät (z.B. "compsci" → "Computer Science"), sonst null. */
+function getFacultyName(facultyKey) {
+  if (!facultyKey || !Object.prototype.hasOwnProperty.call(FACULTIES, facultyKey)) return null;
+  return FACULTIES[facultyKey].name;
+}
+
+/** true, wenn der Schlüssel eine konfigurierte Fakultät ist. */
+function isKnownFaculty(facultyKey) {
+  return typeof facultyKey === "string" && Object.prototype.hasOwnProperty.call(FACULTIES, facultyKey);
+}
+
+/** Alle Fakultäten für Auswahllisten: [{ key, name }]. */
+function listFaculties() {
+  return Object.entries(FACULTIES).map(([key, { name }]) => ({ key, name }));
+}
+
+module.exports = { parseStudentId, getFacultyName, isKnownFaculty, listFaculties };

@@ -13,7 +13,9 @@ CREATE TABLE users (
   student_id        TEXT UNIQUE,          -- Studierendenkennung, z.B. "if24b032"
   study_program     TEXT,                 -- z.B. "Informatik"
   degree            TEXT,                 -- z.B. "Bachelor"
-  study_start_year  SMALLINT              -- z.B. 2024
+  study_start_year  SMALLINT,             -- z.B. 2024
+  -- Sprint 4: Fakultätsschlüssel aus config/studyPrograms.json, z.B. "compsci"
+  faculty           TEXT
 );
 
 -- TAGS
@@ -29,6 +31,8 @@ CREATE TABLE messages (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   author_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_role VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  -- Sprint 4: Ziel-Fakultäten (z.B. {compsci}); leer = alle Fakultäten
+  target_faculties TEXT[] NOT NULL DEFAULT '{}',
   title      TEXT NOT NULL,
   body       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

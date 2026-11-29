@@ -2,7 +2,7 @@ const userRepository = require("../repositories/userRepository");
 const tagRepository = require("../repositories/tagRepository");
 const authService = require("./authService");
 const { normalizeEmail } = require("../utils/validators");
-const { parseStudentId } = require("../utils/studentIdParser");
+const { parseStudentId, getFacultyName } = require("../utils/studentIdParser");
 const { calculateSemester } = require("../utils/semester");
 
 const ALLOWED_ROLES = ["STUDENT", "EMPLOYEE"];
@@ -84,6 +84,8 @@ async function getMyProfile(userId) {
     degree: profile?.degree ?? null,
     studyStartYear: profile?.studyStartYear ?? null,
     currentSemester: calculateSemester(profile?.studyStartYear ?? null),
+    faculty: profile?.faculty ?? null,
+    facultyName: getFacultyName(profile?.faculty),
   };
 }
 
@@ -104,6 +106,8 @@ function deriveProfile(ldapUsername) {
     studyProgram: parsed.studyProgram,
     degree: parsed.degree,
     studyStartYear: parsed.studyStartYear,
+    // Unbekannte Kürzel haben keine Fakultät → NULL statt "unbekannt" speichern.
+    faculty: parsed.faculty === "unbekannt" ? null : parsed.faculty,
   };
 }
 
@@ -175,17 +179,21 @@ async function login({ email: emailInput, password }) {
           role,
           ...(profile || {}),
         });
+        authUser = { ...authUser, faculty: authUser.faculty ?? profile?.faculty ?? null };
       } else {
         authUser = dbUser;
         // Profildaten bei jedem LDAP-Login nachführen – ausschließlich für
         // LDAP-Konten, lokale Benutzerkonten bleiben unverändert.
         if (!isLocalUser) {
-          if (profile) await userRepository.updateProfile(dbUser.id, profile);
+          if (profile) {
+            await userRepository.updateProfile(dbUser.id, profile);
+            authUser = { ...authUser, faculty: profile.faculty };
+          }
           if (displayName) {
             const updated = await userRepository.updateLdapDisplayName(dbUser.id, displayName);
             if (!updated) throw { status: 404, message: "User not found" };
             // Use the fresh DB row; the pre-login display_name must not shadow it.
-            authUser = updated;
+            authUser = { ...updated, faculty: authUser.faculty ?? null };
           }
         }
       }
@@ -200,6 +208,7 @@ async function login({ email: emailInput, password }) {
     id: authUser.id,
     email: authUser.email,
     role: authUser.role,
+    faculty: authUser.faculty ?? null,
   });
 
   return {
@@ -210,6 +219,7 @@ async function login({ email: emailInput, password }) {
       email: authUser.email,
       displayName: authUser.display_name ?? authUser.displayName ?? "",
       role: authUser.role,
+      faculty: authUser.faculty ?? null,
     },
   };
 }

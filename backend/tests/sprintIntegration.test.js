@@ -87,6 +87,8 @@ describe('Sprint 2 + 3 integration through the actual app', () => {
       degree: 'Bachelor',
       studyStartYear: 2024,
       currentSemester: calculateSemester(2024),
+      faculty: null,
+      facultyName: null,
     });
   });
 

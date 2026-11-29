@@ -63,6 +63,7 @@ describe('login – neue LDAP-Benutzer (Integration)', () => {
       studyProgram: 'Informatik/Computer Science',
       degree: 'Bachelor',
       studyStartYear: 2024,
+      faculty: 'compsci',
     });
     expect(userRepository.updateProfile).not.toHaveBeenCalled();
     expect(result.message).toBe('Login erfolgreich');
@@ -131,6 +132,7 @@ describe('login – bestehende LDAP-Benutzer (Integration)', () => {
       studyProgram: 'Informatik/Computer Science',
       degree: 'Bachelor',
       studyStartYear: 2022,
+      faculty: 'compsci',
     });
     expect(userRepository.create).not.toHaveBeenCalled();
     expect(userRepository.updateLdapDisplayName).toHaveBeenCalledWith('u-ldap', LDAP_DISPLAY_NAME);
@@ -284,13 +286,14 @@ describe('login – LDAP-Anzeigenamen und Fehlerbehandlung', () => {
 
 describe('login – JWT und Response-Struktur unverändert', () => {
 
-  test('JWT-Payload enthält weiterhin nur id, email und role', async () => {
+  test('JWT-Payload enthält id, email, role und faculty', async () => {
     await login({ email: 'if24b032', password: 'secret' });
 
     expect(authService.generateToken).toHaveBeenCalledWith({
       id: 'u-new',
       email: 'if24b032@technikum-wien.at',
       role: 'STUDENT',
+      faculty: 'compsci',
     });
   });
 
@@ -298,7 +301,7 @@ describe('login – JWT und Response-Struktur unverändert', () => {
     const result = await login({ email: 'if24b032', password: 'secret' });
 
     expect(Object.keys(result).sort()).toEqual(['message', 'token', 'user']);
-    expect(Object.keys(result.user).sort()).toEqual(['displayName', 'email', 'id', 'role']);
+    expect(Object.keys(result.user).sort()).toEqual(['displayName', 'email', 'faculty', 'id', 'role']);
     expect(result.token).toBe('jwt-token');
   });
 

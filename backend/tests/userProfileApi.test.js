@@ -55,6 +55,7 @@ beforeEach(() => {
     studyProgram: 'Informatik',
     degree: 'Bachelor',
     studyStartYear: 2024,
+    faculty: 'compsci',
   });
 });
 
@@ -70,6 +71,8 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
       'degree',
       'displayName',
       'email',
+      'faculty',
+      'facultyName',
       'id',
       'role',
       'studyProgram',
@@ -84,6 +87,8 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
       degree: 'Bachelor',
       studyStartYear: 2024,
       currentSemester: calculateSemester(2024),
+      faculty: 'compsci',
+      facultyName: 'Computer Science',
     });
     expect(typeof body.currentSemester).toBe('number');
     expect(userRepository.findById).toHaveBeenCalledWith(USER_ID);
@@ -140,6 +145,8 @@ describe('GET /api/v1/users/me – Benutzer ohne Profildaten', () => {
       degree: null,
       studyStartYear: null,
       currentSemester: null,
+      faculty: null,
+      facultyName: null,
     });
   });
 

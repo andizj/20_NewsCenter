@@ -272,6 +272,7 @@ export default {
         { label: 'E-Mail', value: p.email, suffix: '' },
         { label: 'Rolle', value: p.role, suffix: '' },
         { label: 'Studiengang', value: p.studyProgram, suffix: '' },
+        { label: 'Fakultät', value: p.facultyName, suffix: '' },
         { label: 'Abschlussart', value: p.degree, suffix: '' },
         { label: 'Studienbeginnjahr', value: p.studyStartYear, suffix: '' },
         { label: 'Aktuelles Semester', value: p.currentSemester, suffix: '. Semester' },

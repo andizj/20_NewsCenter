@@ -22,7 +22,7 @@ let comparePassword;
 const publicUser = () => row && ({ id: row.id, email: row.email, role: row.role, displayName: row.display_name });
 const profile = () => row && ({
   studentId: row.student_id ?? null, studyProgram: row.study_program ?? null,
-  degree: row.degree ?? null, studyStartYear: row.study_start_year ?? null,
+  degree: row.degree ?? null, studyStartYear: row.study_start_year ?? null, faculty: row.faculty ?? null,
 });
 const postLogin = () => fetch(baseUrl + '/api/v1/users/login', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -59,11 +59,11 @@ beforeEach(() => {
     if (/^\s*SELECT/.test(sql) && sql.includes('FROM users')) return { rows: row ? [publicUser()] : [] };
     if (/INSERT INTO users/.test(sql)) {
       row = { id: USER_ID, display_name: params[0], email: params[1], password_hash: params[2], role: params[3],
-        student_id: params[4], study_program: params[5], degree: params[6], study_start_year: params[7] };
+        student_id: params[4], study_program: params[5], degree: params[6], study_start_year: params[7], faculty: params[8] };
       return { rows: [publicUser()] };
     }
     if (/UPDATE users/.test(sql) && sql.includes('SET student_id')) {
-      Object.assign(row, { student_id: params[1], study_program: params[2], degree: params[3], study_start_year: params[4] });
+      Object.assign(row, { student_id: params[1], study_program: params[2], degree: params[3], study_start_year: params[4], faculty: params[5] });
       return { rows: [{ id: row.id, ...profile() }] };
     }
     if (/UPDATE users/.test(sql) && sql.includes('SET display_name')) {
@@ -79,11 +79,11 @@ test('existing account: login and profile API expose the persisted LDAP name wit
   const response = await postLogin();
   expect(response.status).toBe(200);
   const login = await response.json();
-  expect(login.user).toEqual({ id: USER_ID, email: EMAIL, role: 'STUDENT', displayName: DISPLAY_NAME });
+  expect(login.user).toEqual({ id: USER_ID, email: EMAIL, role: 'STUDENT', displayName: DISPLAY_NAME, faculty: 'compsci' });
   expect(row.display_name).toBe(DISPLAY_NAME);
   expect(row.student_id).toBe(USERNAME);
   const decoded = jwt.verify(login.token, KEY);
-  expect(Object.keys(decoded).sort()).toEqual(['email', 'exp', 'iat', 'role', 'userId']);
+  expect(Object.keys(decoded).sort()).toEqual(['email', 'exp', 'faculty', 'iat', 'role', 'userId']);
   expect(decoded.userId).toBe(USER_ID);
   expect(decoded.role).toBe('STUDENT');
   expect(decoded.exp - decoded.iat).toBe(7200);
@@ -91,7 +91,7 @@ test('existing account: login and profile API expose the persisted LDAP name wit
   expect(profileResponse.status).toBe(200);
   expect(await profileResponse.json()).toEqual({
     ...login.user, studyProgram: 'Informatik/Computer Science', degree: 'Bachelor', studyStartYear: 2024,
-    currentSemester: calculateSemester(2024),
+    currentSemester: calculateSemester(2024), facultyName: 'Computer Science',
   });
 });
 

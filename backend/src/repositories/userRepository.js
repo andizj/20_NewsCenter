@@ -6,7 +6,7 @@ const { pool } = require("../db");
  */
 async function findByEmail(email) {
   const result = await pool.query(
-    `SELECT id, email, display_name, role, password_hash
+    `SELECT id, email, display_name, role, password_hash, faculty
      FROM users
      WHERE email = $1`,
     [email]
@@ -53,7 +53,8 @@ async function findAll() {
  * or callers that do not parse a Kennung yet) – existing callers stay unchanged.
  * @param {{ displayName: string, email: string, passwordHash: string, role: string,
  *           studentId?: string|null, studyProgram?: string|null,
- *           degree?: string|null, studyStartYear?: number|null }} param0
+ *           degree?: string|null, studyStartYear?: number|null,
+ *           faculty?: string|null }} param0
  */
 async function create({
   displayName,
@@ -64,17 +65,19 @@ async function create({
   studyProgram = null,
   degree = null,
   studyStartYear = null,
+  faculty = null,
 }) {
   const result = await pool.query(
     `INSERT INTO users (display_name, email, password_hash, role,
-                        student_id, study_program, degree, study_start_year)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                        student_id, study_program, degree, study_start_year, faculty)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id,
                display_name AS "displayName",
                email,
                role,
+               faculty,
                created_at AS "createdAt"`,
-    [displayName, email, passwordHash, role, studentId, studyProgram, degree, studyStartYear]
+    [displayName, email, passwordHash, role, studentId, studyProgram, degree, studyStartYear, faculty]
   );
   return result.rows[0];
 }
@@ -110,21 +113,23 @@ async function updateLdapDisplayName(userId, displayName) {
  */
 async function updateProfile(
   userId,
-  { studentId = null, studyProgram = null, degree = null, studyStartYear = null }
+  { studentId = null, studyProgram = null, degree = null, studyStartYear = null, faculty = null }
 ) {
   const result = await pool.query(
     `UPDATE users
         SET student_id       = $2,
             study_program    = $3,
             degree           = $4,
-            study_start_year = $5
+            study_start_year = $5,
+            faculty          = $6
       WHERE id = $1::uuid
       RETURNING id,
                 student_id       AS "studentId",
                 study_program    AS "studyProgram",
                 degree,
-                study_start_year AS "studyStartYear"`,
-    [userId, studentId, studyProgram, degree, studyStartYear]
+                study_start_year AS "studyStartYear",
+                faculty`,
+    [userId, studentId, studyProgram, degree, studyStartYear, faculty]
   );
   return result.rows[0] || null;
 }
@@ -140,7 +145,8 @@ async function findProfileById(id) {
     `SELECT student_id       AS "studentId",
             study_program    AS "studyProgram",
             degree,
-            study_start_year AS "studyStartYear"
+            study_start_year AS "studyStartYear",
+            faculty
      FROM users
      WHERE id = $1::uuid`,
     [id]
