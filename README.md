@@ -194,6 +194,10 @@ LDAP profiling (student ID parsing, profile storage, profile endpoint and settin
 
 Detailed documentation of the Sprint 3 features (LDAP profiling & identification logic), the profile fields, the `GET /api/v1/users/me` endpoint, the required database migration and the open limitations can be found in [`documentation.md`](documentation.md).
 
+The Sprint 4 LDAP org-targeting feasibility investigation, the evidence/attribute
+matrix and complete local PowerShell diagnostic commands for student and employee
+accounts are documented in [`documentation.md`](documentation.md#sprint-4--machbarkeit-von-org-targeting-über-ldap).
+
 ## Testing
 
 The backend includes unit tests using [Jest](https://jestjs.io/). Tests run without a database or any external services — repositories and external APIs are mocked.
@@ -211,6 +215,7 @@ The backend includes unit tests using [Jest](https://jestjs.io/). Tests run with
 | `tests/userProfileApi.test.js` | `GET /api/v1/users/me` (profile fields, missing data, all 401/404 cases, no password hashes) |
 | `tests/authService.ldapProfile.test.js` | same-connection LDAP read, DN/uid identity check, name attributes, read/auth failures, timeouts and connection cleanup |
 | `tests/ldapLoginApi.test.js` | login → name persistence → profile API, existing/new LDAP accounts, local accounts, unchanged JWT claims and lifetime |
+| `tests/ldapDiagnose.test.js` | standalone own-entry org diagnostic, both account labels, multi-values, attribute-name discovery, DN/uid boundaries, redacted output and cleanup |
 | `tests/tagSuggestionService.test.js` | existing/new suggestions, subscriber counts, thesaurus fallback |
 | `tests/sprintIntegration.test.js` | combined versioned/legacy API, profile, counts, suggestions, CORS and Swagger |
 
@@ -226,8 +231,8 @@ npm test
 Expected output:
 
 ```
-Test Suites: 11 passed, 11 total
-Tests:       170 passed, 170 total
+Test Suites: 12 passed, 12 total
+Tests:       204 passed, 204 total
 ```
 
 Frontend session/name and render regressions can be run with `npm test` in

@@ -56,6 +56,216 @@ Automatisierte Abdeckung: `authService.ldapProfile.test.js`,
 LDAP-/SQL-Transporte dieser Tests sind gemockt und erzeugen keine produktiven
 Benutzerkonten. Die vorhandenen Publish-Agent-/Subscriber-Count-Tests laufen mit.
 
+## Sprint 4 – Machbarkeit von Org-Targeting über LDAP
+
+### Befund und Evidenzstand (19. November 2026)
+
+**Organisatorische Daten lassen sich technisch auf derselben gebundenen
+LDAP-Verbindung abfragen. Ob die FH sie für den eigenen Benutzer tatsächlich
+liefert, ist für sämtliche unten genannten Org-Attribute noch offen.** Für diese
+Untersuchung lagen keine Zugangsdaten vor; es wurde kein echter LDAP-Login
+durchgeführt. Automatisierte Ergebnisse verwenden ausschließlich synthetische
+Einträge und belegen keine FH-Attributverfügbarkeit.
+
+Tatsächlich dokumentiert ist der frühere autorisierte Live-Nachweis für
+`givenName` und `sn` (siehe vorheriger Abschnitt). Daraus folgt kein Nachweis
+für Mitarbeiterrollen, Fakultäten oder Gruppen und auch keine allgemeine
+Verfügbarkeitsgarantie für alle Konten.
+
+Der aktuelle Codebefund:
+
+- `backend/src/services/authService.js`: `ldap://` + StartTLS, Bind mit
+  escaped `uid=<Kennung>,<LDAP_BASE_DN>`, anschließend Lesen auf derselben
+  Verbindung, dann Unbind/Disconnect.
+- `backend/src/services/ldapProfileService.js`: angefordert werden ausschließlich
+  `givenName`, `sn`, `displayName`, `cn`, `uid`. `uid` dient, sofern geliefert,
+  der Identitätsprüfung. Nur eindeutige `givenName`/`sn` ergeben den Anzeigenamen;
+  `displayName` und `cn` werden dafür nicht verwendet. Das bloße Anfordern von
+  Attributen ist noch kein Verfügbarkeitsnachweis.
+- `backend/src/services/userService.js`: die einzelne Anwendungsrolle
+  `STUDENT`/`EMPLOYEE` wird bei der Neuanlage aus dem Kennungsformat bestimmt.
+  Das Studienprofil stammt aus dem Kennungsparser. Beides sind **keine aus
+  LDAP-Rollenattributen bestätigten organisatorischen Zugehörigkeiten**.
+- Eine CIS-Implementierung oder ein fachliches FH-Mapping der Org-Attribute
+  ist im untersuchten Projektstand nicht vorhanden.
+
+### Attribute: theoretischer Inhalt und mögliche Verwendung
+
+**Status aller folgenden Zeilen: FH-Verfügbarkeit unbestätigt, eigener Live-Read
+ausstehend.** Die Beschreibungen geben Schema-/Produktspezifikationen wieder,
+keine beobachteten FH-Werte. „Mehrwertig“ bedeutet eine technische Möglichkeit,
+keinen Nachweis mehrerer Funktionen einer konkreten Person.
+
+| Attribut | Möglicher Inhalt | Potenzial für Sprint 4 / Grenzen |
+|---|---|---|
+| `memberOf` | Mehrere Gruppen-DNs, falls der Server Rückverweise bereitstellt | Gruppentargeting nach bestätigtem FH-Mapping. Technische Gruppen sind nicht automatisch fachliche Funktionen. In AD normalerweise direkte Mitgliedschaften; verschachtelte Gruppen und Primärgruppe sind dadurch nicht vollständig abgedeckt. |
+| `title` | Funktions-/Positionsbezeichnung; im Standard mehrwertig möglich | Funktionszielgruppen nur bei geklärter FH-Semantik; möglicherweise Freitext statt belastbarer Rollenkennung. |
+| `department` | Abteilungsbezeichnung, z. B. in AD | Kandidat für Abteilungstargeting; kein automatischer Nachweis einer Fakultät oder vollständiger Mehrfachzugehörigkeiten. |
+| `ou` | Name(n) von Organisationseinheiten am Benutzereintrag | Kandidat für Einheiten/Fakultäten bei dokumentierter Zuordnung. Der DN-Container `ou=people` ist kein Nachweis einer fachlichen Abteilung. |
+| `employeeType` | Art des Beschäftigungsverhältnisses; nach RFC 2798 mehrwertig möglich | Mitarbeiterkategorien, falls kontrollierte und gepflegte FH-Werte vorhanden sind; nicht automatisch Lehr-/Leitungsfunktion. |
+| `employeeNumber` | Nach RFC 2798 einzelne Personal-/Mitarbeiterkennung | Eventuell späterer Abgleichsschlüssel; weder Rolle noch Organisationseinheit. Eindeutigkeit, Stabilität und CIS-Bezug bei der FH unbestätigt. |
+| `eduPersonAffiliation` | Mehrere grobe Beziehungen zur Hochschule | Kandidat für Mitarbeiter-/Studierendenkategorien und parallele Zugehörigkeiten. `faculty` bedeutet eine Personalkategorie, nicht die Identität einer bestimmten Fakultät. FH-Bedeutung der Kategorien prüfen. |
+| `eduPersonScopedAffiliation` | Mehrere Kombinationen aus Affiliation und administrativer Domain (`Affiliation@Scope`) | Wie Affiliation, zusätzlich Geltungsbereich. Ein Scope ist nicht automatisch eine Fakultät oder Abteilung. |
+| `eduPersonEntitlement` | Mehrere Berechtigungs-URIs/URNs | Kandidat für präzise Zielgruppen, wenn die FH fachliche Bedeutung und Pflege bestätigt. Lizenzrechte sind nicht automatisch organisatorische Funktionen. |
+| `departmentNumber` | Ein oder mehrere Abteilungscodes nach RFC 2798 | Möglicherweise robuster als Freitextnamen; Zuordnung zu Abteilung/Fakultät muss bestätigt werden. |
+| `eduPersonOrgUnitDN` | Mehrere DNs der Organisationseinheiten einer Person | Interessant für Mehrfachzugehörigkeiten. Referenzierte Einträge werden bei dieser Diagnose nicht gelesen. |
+| `eduPersonPrimaryOrgUnitDN` | Einzelne primäre Organisationseinheit | Ergänzende Hauptzuordnung; ersetzt keine Liste aller Zugehörigkeiten. |
+| `eduPersonOrgDN`, `o` | Organisation als DN bzw. Name(n) | Oft nur Hochschule/Arbeitgeber; Granularität für Org-Targeting offen. |
+| `eduPersonPrimaryAffiliation` | Einzelne primäre Affiliation | Ergänzung; allein ungeeignet zum Nachweis aller parallelen Rollen. |
+| `isMemberOf` | Je nach Implementierung zusätzliche Gruppen-/Mitgliedschaftskennungen | Weiterer Kandidat für Gruppentargeting, mit produktspezifischer Semantik. |
+| `division`, `company`, `businessCategory` | Bereich, Unternehmen bzw. Tätigkeitskategorie, je nach Schema | Ergänzende Org-Kandidaten; Belegung und fachliche Bedeutung bei der FH offen. |
+| `primaryGroupID` | In AD Kennung der Primärgruppe | Allein keine lesbare Funktions-/Gruppenbeschreibung; die Diagnose löst diese Kennung nicht auf. |
+| `objectClass` | Schema-/Objektklassen des eigenen Eintrags | Technischer Hinweis auf verwendete Klassen, kein Nachweis einer Funktion oder konkreten Fakultät. |
+
+### Lokale Diagnose für Studierende und Mitarbeiter
+
+Das frühere lokale Diagnoseskript ist weder im Checkout noch in dessen
+Git-Historie enthalten. Die eigenständige, reproduzierbare Fortführung liegt in
+`backend/scripts/ldap-diagnose.ps1` und `backend/scripts/ldap-diagnose.js`.
+Sie verwendet `ldapjs` und den unveränderten `readOwnProfile()` aus Sprint 3.
+
+Die Diagnose führt nach StartTLS und erfolgreichem Bind drei Reads durch:
+
+1. Den bisherigen Namens-Read zur Vergleichbarkeit (`loginNameReadStatus`,
+   kein Namens-/Kennungswert in der Ausgabe).
+2. Einen Read von `uid` zur Identitätskontrolle und der oben aufgeführten
+   expliziten Org-Attribute. Alle Werte bleiben als Arrays erhalten. Varianten
+   wie `;lang-de` werden getrennt angezeigt; `;range=...` wird gekennzeichnet.
+3. Eine Attributnamen-Erkundung mit `typesOnly: true` und `*` sowie den
+   expliziten Org-Attributen. Dadurch werden zusätzliche FH-spezifische
+   Attributnamen sichtbar, ohne deren Werte pauschal zu lesen oder daraus
+   Zugehörigkeiten abzuleiten. `*` umfasst nicht alle operationalen Attribute;
+   eine vollständige Schema-Inventur ist das nicht.
+
+Alle Reads verwenden ausschließlich den eigenen Bind-DN mit `scope: base`,
+`(objectClass=*)`, Größenlimit 1, Zeitlimit und deaktivierter Alias-Auflösung.
+Ausgaben werden erst nach DN-/uid-Identitätsprüfung, genau einem Eintrag und
+LDAP-Ergebniscode 0 erzeugt. Referrals werden nicht verfolgt und ihre Ergebnisse
+nicht akzeptiert. Gruppen-/Org-DNs werden nur als Attribute des eigenen Eintrags
+betrachtet; die Diagnose liest keine referenzierten Gruppen, fremden Profile,
+RootDSE- oder Schema-Einträge.
+
+Kennung und Passwort werden interaktiv **verdeckt** eingegeben und nur im
+Prozessspeicher bzw. über eine private stdin-Pipe an Node übergeben. Es gibt
+keine Credential-Datei, keine Credential-Argumente/-Umgebungsvariablen und keine
+Protokolldatei. Unverwaltete Eingabepuffer werden geleert; temporäre Strings in
+PowerShell/Node sind nicht garantiert sofort aus dem verwalteten Speicher
+löschbar. Die Diagnose gibt weder Bind-DN noch uid oder rohe LDAP-Fehler aus.
+Auch bei `-ShowValues` werden Vorkommen der eingegebenen Zugangsdaten in
+Org-Werten durch `[REDACTED]` ersetzt. Die Verbindung wird auch bei Fehlern und
+Timeouts geschlossen. TLS-Zertifikatsprüfung bleibt aktiv.
+
+Voraussetzung: Node.js, die installierten `backend`-Abhängigkeiten und
+Erreichbarkeit des konfigurierten FH-LDAP-Servers. Der Anwendungsstack und die
+Datenbank werden für diese Diagnose nicht benötigt. Die Standardwerte für
+Server und Base-DN entsprechen `docker-compose.yml`; abweichende Konfiguration
+kann mit `-LdapUrl` und `-BaseDN` übergeben werden. `.env` wird nicht eingelesen.
+
+**Vollständige Befehle für Windows PowerShell 5.1**, ausführbar aus beliebigem
+Verzeichnis im vorliegenden Checkout. Für die inhaltliche Prüfung zeigt
+`-ShowValues` die explizit ausgewählten Org-Werte ausschließlich im Terminal:
+
+Studierendenkonto – vom jeweiligen Kontoinhaber ausführen:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\yoshi\20_NewsCenter\backend\scripts\ldap-diagnose.ps1" -AccountType student -ShowValues
+```
+
+Mitarbeiterkonto – vom jeweiligen Kontoinhaber separat ausführen:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\yoshi\20_NewsCenter\backend\scripts\ldap-diagnose.ps1" -AccountType employee -ShowValues
+```
+
+Ohne `-ShowValues` enthält die Ausgabe nur Attributnamen, Status und Wertanzahlen.
+`-AccountType` ist ausschließlich ein selbst gewähltes Vergleichslabel und wird
+nicht als LDAP-Bestätigung einer Rolle gewertet. Es gibt keinen Studierenden-
+Regex und keine Einschränkung auf das Studierenden-Kennungsformat. Als Kennung
+ist die eigene `uid` ohne E-Mail-Domain einzugeben. Die Befehle enthalten keine
+Zugangsdaten; die Execution-Policy wird nur für den gestarteten Prozess gesetzt.
+
+### Auswertung der lokalen Ergebnisse
+
+- `status: ok`, `ownEntryVerified: true` und `ldapResultCode: 0` belegen einen
+  erfolgreich abgeschlossenen eigenen Org-Read; erst dessen Attributbefunde
+  sind Live-Evidenz für dieses Konto zu diesem Zeitpunkt.
+- `returned` plus `valueCount > 0`: mindestens ein nicht leerer Wert wurde
+  tatsächlich geliefert. `variants[].values` ist nur mit `-ShowValues` vorhanden.
+- `not_returned`: nicht geliefert. **Nicht unterscheidbar** sind dabei fehlende
+  Belegung, fehlende Leserechte und ein nicht unterstütztes Attribut. Daraus
+  folgt weder „existiert nicht“ noch „Benutzer hat diese Rolle nicht“.
+- `returned_empty`: Attribut ohne nicht leere Werte geliefert; keine belegte
+  Zugehörigkeit. Ein fehlgeschlagener Read (`status: failed`) ist ebenfalls
+  kein Negativbefund über einzelne Attribute.
+- `multipleValuesInOneVariant`: mehrere Werte in mindestens einer konkreten
+  Attributvariante. Unterschiedliche Sprachvarianten werden nicht als Beweis
+  mehrerer Funktionen zusammengezählt. `rangedResponse: true` kennzeichnet eine
+  Bereichsantwort, für die keine Vollständigkeit behauptet werden kann.
+- `attributeDiscovery.additionalAttributeTypes`: zusätzlich gelieferte
+  Attributnamen. Name allein bestätigt weder lesbare Werte noch Org-Bedeutung.
+  Es werden daraus keine Rollen erzeugt und keine weiteren Einträge gelesen.
+- `status: partial`: der Org-Read war erfolgreich, die anschließende
+  Namenserkundung nicht. Der Fehlerstatus steht unter `attributeDiscovery`;
+  die bereits verifizierten expliziten Attributbefunde bleiben auswertbar.
+- Exitcode: `0` für erfolgreichen Org-Read mit erfolgreicher Namenserkundung,
+  `2` für diesen Teilbefund, `1` bei fehlgeschlagener Diagnose.
+
+Pro Kontoart sind Attributstatus, Wertanzahl und fachliche Bedeutung der wirklich
+gelieferten Org-Werte festzuhalten. Ein Studierendenbefund darf nicht auf
+Mitarbeiter übertragen werden. Mehrere Zugehörigkeiten müssen im tatsächlichen
+Ergebnis beobachtet werden; sie werden weder aus Kontotyp noch Kennung erraten.
+
+### Bewertung für Org-Targeting und CIS-Sync
+
+**Aktuell ist kein Wegfall der CIS-Anbindung belegt.** LDAP ist eine technisch
+geeignete mögliche Attributquelle; seine fachliche Abdeckung ist noch unbewiesen.
+
+- **Teilweiser Ersatz wäre möglich**, wenn z. B. Affiliation für
+  Mitarbeiterkategorien, gepflegte Gruppen für Funktionen oder stabile Org-Codes
+  für Abteilungen im eigenen Eintrag tatsächlich geliefert und fachlich
+  bestätigt werden. CIS müsste dann nur die verbleibenden Informationen liefern.
+- **Vollständiger Ersatz für das geplante Targeting wäre nur begründbar**, wenn
+  alle benötigten Gruppen, Fakultäten, Abteilungen und parallelen Funktionen
+  vollständig, aktuell und mit stabilen, dokumentierten Kennungen vorhanden
+  sind und das Aktualisierungsmodell des NewsCenters die Anforderungen erfüllt.
+  Zwei einzelne Konto-Reads können das nicht für alle Mitarbeiter beweisen.
+- Unabhängige mehrwertige Attribute bilden keine eindeutigen Beziehungen
+  „Funktion X in Fakultät Y“. Eine beliebige Kombination von Rollen und
+  Org-Einheiten wäre fachlich nicht zulässig. Falls solche Zuordnungstupel,
+  Hierarchien oder Gültigkeitszeiträume fehlen, kann CIS weiterhin erforderlich
+  sein. Der einzelne NewsCenter-Rollenwert bildet Mehrfachrollen derzeit nicht ab.
+- Die bestehende Profilanreicherung läuft beim Login. Sie aktualisiert keine
+  Mitarbeiter, die sich nicht erneut anmelden, bietet keinen vollständigen
+  Empfängerkatalog vor deren erstem Login und keinen laufenden Entzug veralteter
+  Zugehörigkeiten. Eigene Base-Reads ersetzen keinen organisationsweiten Sync.
+- Gruppen-DNs erlauben unter den vorgegebenen Zugriffsbeschränkungen keine
+  eigene Auflösung von Gruppenhierarchien. In AD sind insbesondere verschachtelte
+  Mitgliedschaften und Primärgruppen gesondert zu bewerten. Ohne dokumentiertes
+  FH-Mapping bleiben die gelieferten Kennungen reine Rohinformationen.
+
+Nächster belastbarer Schritt sind die beiden autorisierten lokalen Konto-Reads
+und anschließend die fachliche Klärung der tatsächlich gelieferten Attribute mit
+der FH. Die Untersuchung fügt ausschließlich lokale Diagnose, deren Tests und
+Dokumentation hinzu; es wurde keine Org-Targeting-Integration vorgenommen.
+
+### Verifikation und theoretische Quellen
+
+- Backend: **12 Suites / 204 Tests bestanden**, davon 34 neue Diagnosefälle
+  für beide Kontolabels, eigene DN-/uid-Grenzen, Mehrfachwerte, Sprach-/Range-
+  Varianten, Fehler/Referrals, Credential-Ausgabe und begrenztes Cleanup.
+- JavaScript-Syntax und Windows-PowerShell-5.1-Parser geprüft; der tatsächliche
+  PowerShell→Node-Pipe-Aufruf wurde mit synthetischer Eingabe und absichtlich
+  ungültigem URL-Schema geprüft (`configuration_error`, kein LDAP-Zugriff).
+- Dies ist keine Live-Bestätigung organisatorischer FH-Attribute.
+- [RFC 2798: inetOrgPerson](https://www.rfc-editor.org/rfc/rfc2798)
+  (`departmentNumber`, `employeeNumber`, `employeeType`, `o` etc.).
+- [REFEDS eduPerson 202208 v4.4.0](https://wiki.refeds.org/spaces/STAN/pages/135004161/eduPerson+202208+v4.4.0)
+  (Affiliations, Org-DNs und Entitlements).
+- [Microsoft: memberOf](https://learn.microsoft.com/en-us/windows/win32/adschema/a-memberof)
+  (mehrwertige Gruppen-DNs; produktspezifisch, kein Beleg für den FH-Servertyp).
+- [RFC 4511, Abschnitt 4.5.1](https://www.rfc-editor.org/rfc/rfc4511#section-4.5.1)
+  (Search-Scope, `typesOnly`, Attributauswahl und Grenzen fehlender Attribute).
+
 ## Integrationsprüfung vom 4. November 2026 (Merge-Stand vor der Namenskorrektur)
 
 - Backend: **9 Suites / 108 Tests bestanden**, einschließlich 15 zusätzlicher
