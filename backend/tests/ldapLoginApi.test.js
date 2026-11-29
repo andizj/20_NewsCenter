@@ -91,7 +91,7 @@ test('existing account: login and profile API expose the persisted LDAP name wit
   expect(profileResponse.status).toBe(200);
   expect(await profileResponse.json()).toEqual({
     ...login.user, studyProgram: 'Informatik/Computer Science', degree: 'Bachelor', studyStartYear: 2024,
-    currentSemester: calculateSemester(2024), facultyName: 'Computer Science',
+    currentSemester: calculateSemester(2024), facultyName: 'Computer Science', ldapAttributes: null, verband: null, group: null,
   });
 });
 

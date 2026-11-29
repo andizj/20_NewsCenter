@@ -306,3 +306,28 @@ describe('login – JWT und Response-Struktur unverändert', () => {
   });
 
 });
+
+describe('login – zusätzliche LDAP-Attribute (nur Anzeige)', () => {
+  const ATTRS = { ou: ['BIF'], memberOf: ['BIF5D3'] };
+
+  test('speichert die Attribute beim LDAP-Login', async () => {
+    authService.authenticateLDAP.mockResolvedValue({
+      authenticated: true, displayName: LDAP_DISPLAY_NAME, profileReadStatus: 'ok', ldapAttributes: ATTRS,
+    });
+    await login({ email: 'if24b032', password: 'secret' });
+    expect(userRepository.updateLdapAttributes).toHaveBeenCalledWith('u-new', ATTRS);
+  });
+
+  test('ohne Attribute wird nichts gespeichert', async () => {
+    await login({ email: 'if24b032', password: 'secret' });
+    expect(userRepository.updateLdapAttributes).not.toHaveBeenCalled();
+  });
+
+  test('ein Speicherfehler verhindert den Login nicht', async () => {
+    authService.authenticateLDAP.mockResolvedValue({
+      authenticated: true, displayName: LDAP_DISPLAY_NAME, profileReadStatus: 'ok', ldapAttributes: ATTRS,
+    });
+    userRepository.updateLdapAttributes.mockRejectedValue(new Error('db down'));
+    await expect(login({ email: 'if24b032', password: 'secret' })).resolves.toMatchObject({ token: 'jwt-token' });
+  });
+});

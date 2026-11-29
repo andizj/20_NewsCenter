@@ -165,7 +165,7 @@ describe('userRepository – Profilfelder', () => {
   });
 
   describe('findProfileById', () => {
-    test('liest ausschließlich die vier Profilfelder', async () => {
+    test('liest ausschließlich die Profilfelder', async () => {
       const row = {
         studentId: 'if24b032',
         studyProgram: 'Informatik',
@@ -179,7 +179,7 @@ describe('userRepository – Profilfelder', () => {
       const [sql, params] = lastQuery();
       expect(sql).toMatch(/SELECT/);
       sql.match(/AS "\w+"/g).forEach((alias) =>
-        expect(['"studentId"', '"studyProgram"', '"studyStartYear"']).toContain(alias.replace('AS ', ''))
+        expect(['"studentId"', '"studyProgram"', '"studyStartYear"', '"ldapAttributes"']).toContain(alias.replace('AS ', ''))
       );
       expect(sql).toContain('degree');
       expect(sql).toContain('FROM users');

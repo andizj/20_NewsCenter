@@ -17,7 +17,7 @@
           <div>
             <div class="agent-title">Profil</div>
             <div class="agent-desc">
-              Studieninformationen, die automatisch aus deiner FH-Kennung abgeleitet werden.
+              Informationen, die automatisch aus deinem FH-Konto übernommen werden.
               Die Anzeige ist schreibgeschützt.
             </div>
           </div>
@@ -29,10 +29,7 @@
         <div v-else-if="profile" class="profile-grid">
           <div v-for="row in profileRows" :key="row.label" class="profile-item">
             <span class="profile-label">{{ row.label }}</span>
-            <span
-              class="profile-value"
-              :class="{ 'is-placeholder': isMissing(row.value) }"
-            >{{ formatProfileValue(row) }}</span>
+            <span class="profile-value">{{ row.value }}</span>
           </div>
         </div>
         <div v-else class="profile-empty">Keine Profildaten vorhanden.</div>
@@ -264,19 +261,37 @@ export default {
       const subscribedIds = new Set(this.subscribedTags.map(t => t.id));
       return this.allTags.filter(t => !subscribedIds.has(t.id));
     },
+    // Nur Felder mit Wert anzeigen; Mitarbeitende sehen statt Studieninfos
+    // ihre Organisationsdaten aus dem LDAP (nur Anzeige, ungetestet).
     profileRows() {
       const p = this.profile;
       if (!p) return [];
-      return [
-        { label: 'Anzeigename', value: p.displayName, suffix: '' },
-        { label: 'E-Mail', value: p.email, suffix: '' },
-        { label: 'Rolle', value: p.role, suffix: '' },
-        { label: 'Studiengang', value: p.studyProgram, suffix: '' },
-        { label: 'Fakultät', value: p.facultyName, suffix: '' },
-        { label: 'Abschlussart', value: p.degree, suffix: '' },
-        { label: 'Studienbeginnjahr', value: p.studyStartYear, suffix: '' },
-        { label: 'Aktuelles Semester', value: p.currentSemester, suffix: '. Semester' },
+      const isEmployee = p.role === 'EMPLOYEE';
+      const ldap = (key, exclude = []) =>
+        (p.ldapAttributes?.[key] || []).filter((v) => !exclude.includes(v)).join(', ');
+
+      const rows = [
+        { label: 'Name', value: p.displayName },
+        { label: 'E-Mail', value: p.email },
+        { label: 'Rolle', value: isEmployee ? 'Mitarbeiter/in' : 'Studierende/r' },
       ];
+      if (isEmployee) {
+        rows.push(
+          { label: 'Department', value: ldap('department') || ldap('departmentNumber') || ldap('ou', ['People']) },
+          { label: 'Funktion', value: ldap('title') },
+          { label: 'Organisation', value: ldap('o') },
+        );
+      } else {
+        rows.push(
+          { label: 'Studium', value: p.studyProgram },
+          { label: 'Abschluss', value: p.degree },
+          { label: 'Fakultät', value: p.facultyName },
+          { label: 'Semester', value: p.currentSemester ? `${p.currentSemester}. Semester` : null },
+          { label: 'Verband', value: p.verband },
+          { label: 'Gruppe', value: p.group },
+        );
+      }
+      return rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== '');
     },
   },
 
@@ -308,15 +323,6 @@ export default {
       } finally {
         this.profileLoading = false;
       }
-    },
-
-    isMissing(value) {
-      return value === null || value === undefined || value === '';
-    },
-
-    formatProfileValue(row) {
-      if (this.isMissing(row.value)) return 'Nicht verfügbar';
-      return row.suffix ? `${row.value}${row.suffix}` : String(row.value);
     },
 
     async loadAllTags() {

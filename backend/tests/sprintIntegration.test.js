@@ -89,6 +89,9 @@ describe('Sprint 2 + 3 integration through the actual app', () => {
       currentSemester: calculateSemester(2024),
       faculty: null,
       facultyName: null,
+      ldapAttributes: null,
+      verband: null,
+      group: null,
     });
   });
 

@@ -134,6 +134,17 @@ async function updateProfile(
   return result.rows[0] || null;
 }
 
+
+async function updateLdapAttributes(userId, attributes) {
+  await pool.query(
+    `UPDATE users
+        SET ldap_attributes = $2::jsonb
+      WHERE id = $1::uuid
+        AND POSITION('INVALID_LOCAL_LOGIN' IN password_hash) > 0`,
+    [userId, attributes ? JSON.stringify(attributes) : null]
+  );
+}
+
 /**
  * Reads only the profile fields of a user.
  * Existing read functions (findById/findAll/findByEmail) stay unchanged.
@@ -146,7 +157,8 @@ async function findProfileById(id) {
             study_program    AS "studyProgram",
             degree,
             study_start_year AS "studyStartYear",
-            faculty
+            faculty,
+            ldap_attributes  AS "ldapAttributes"
      FROM users
      WHERE id = $1::uuid`,
     [id]
@@ -215,6 +227,7 @@ module.exports = {
   updateLdapDisplayName,
   updateProfile,
   findProfileById,
+  updateLdapAttributes,
   findSubscriptions,
   addSubscription,
   removeSubscription,

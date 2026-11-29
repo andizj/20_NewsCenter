@@ -4,6 +4,7 @@ const authService = require("./authService");
 const { normalizeEmail } = require("../utils/validators");
 const { parseStudentId, getFacultyName } = require("../utils/studentIdParser");
 const { calculateSemester } = require("../utils/semester");
+const { parseStudyGroup } = require("../utils/ldapGroups");
 
 const ALLOWED_ROLES = ["STUDENT", "EMPLOYEE"];
 // Placeholder hash that signals the user is LDAP-only (no local login allowed).
@@ -86,7 +87,17 @@ async function getMyProfile(userId) {
     currentSemester: calculateSemester(profile?.studyStartYear ?? null),
     faculty: profile?.faculty ?? null,
     facultyName: getFacultyName(profile?.faculty),
+    // Weitere LDAP-Attribute, nur zur Anzeige (keine Logik darauf).
+    ldapAttributes: profile?.ldapAttributes ?? null,
+    // Verband/Gruppe aus den LDAP-Gruppen (z.B. BIF5D3 → D / 3); null wenn unbekannt.
+    ...studyGroupFields(profile?.ldapAttributes),
   };
+}
+
+/** Verband/Gruppe aus memberOf + employeeType ableiten (siehe utils/ldapGroups). */
+function studyGroupFields(ldapAttributes) {
+  const parsed = parseStudyGroup(ldapAttributes?.memberOf, ldapAttributes?.employeeType?.[0]);
+  return { verband: parsed?.verband ?? null, group: parsed?.group ?? null };
 }
 
 /**
@@ -132,6 +143,7 @@ async function login({ email: emailInput, password }) {
 
   let isAuthenticated = false;
   let authUser = null;
+  let ldapIdentity = null;
 
   // --- Step 1: Local DB check (bcrypt) ---
   const dbUser = await userRepository.findByEmail(userEmail);
@@ -152,7 +164,6 @@ async function login({ email: emailInput, password }) {
       ? normalizedEmail.split("@")[0]
       : normalizedEmail;
 
-    let ldapIdentity;
     try {
       ldapIdentity = await authService.authenticateLDAP(ldapUsername, password);
       isAuthenticated = true;
@@ -197,6 +208,16 @@ async function login({ email: emailInput, password }) {
           }
         }
       }
+    }
+  }
+
+  // Zusätzliche LDAP-Attribute nur für LDAP-Konten speichern (nur Anzeige).
+  // Ein Fehler hier darf den Login nicht verhindern.
+  if (isAuthenticated && authUser && !isLocalUser && ldapIdentity?.ldapAttributes) {
+    try {
+      await userRepository.updateLdapAttributes(authUser.id, ldapIdentity.ldapAttributes);
+    } catch {
+      console.error("[Auth] Storing LDAP attributes failed");
     }
   }
 

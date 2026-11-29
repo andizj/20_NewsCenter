@@ -2,6 +2,7 @@ const { EventEmitter } = require('events');
 const ldap = require('ldapjs');
 const { SearchResultEntry } = require('@ldapjs/messages');
 const { authenticateLDAP } = require('../src/services/authService');
+const { EXTRA_ATTRIBUTES } = require('../src/services/ldapProfileService');
 
 const USERNAME = 'if24b032';
 const PASSWORD = 'synthetic-test-password';
@@ -49,7 +50,7 @@ test('reads the verified full name on the same StartTLS connection before unbind
   expect(client.bind).toHaveBeenCalledWith(bindDN, PASSWORD, expect.any(Function));
   expect(client.search).toHaveBeenCalledWith(bindDN, {
     scope: 'base', filter: '(objectClass=*)',
-    attributes: ['givenName', 'sn', 'displayName', 'cn', 'uid'],
+    attributes: ['givenName', 'sn', 'displayName', 'cn', 'uid', ...EXTRA_ATTRIBUTES],
     derefAliases: 0, sizeLimit: 1, timeLimit: 5,
   }, expect.any(Function));
   finishEntry();
@@ -239,4 +240,38 @@ test('LDAP entries, names and credentials are never logged', async () => {
   finishEntry();
   await pending;
   logs.forEach(log => expect(log).not.toHaveBeenCalled());
+});
+
+describe('zusätzliche LDAP-Attribute (nur Anzeige)', () => {
+  test('liefert vorhandene Attribute, memberOf als Gruppenname', async () => {
+    const pending = authenticateLDAP(USERNAME, PASSWORD);
+    finishEntry({ attributes: [
+      ...ATTRIBUTES,
+      { type: 'ou', values: ['People', 'Informatik/Computer Science', 'BIF'] },
+      { type: 'employeeType', values: ['BIF'] },
+      { type: 'memberOf', values: ['cn=TW_STD,ou=MirrorGroup,dc=example,dc=invalid', 'cn=BIF5D3,ou=MirrorGroup,dc=example,dc=invalid'] },
+    ] });
+    expect((await pending).ldapAttributes).toEqual({
+      ou: ['People', 'Informatik/Computer Science', 'BIF'],
+      employeeType: ['BIF'],
+      memberOf: ['TW_STD', 'BIF5D3'],
+    });
+  });
+
+  test('übernimmt keine sensiblen Attribute (z.B. Kartennummern)', async () => {
+    const pending = authenticateLDAP(USERNAME, PASSWORD);
+    finishEntry({ attributes: [
+      ...ATTRIBUTES,
+      { type: 'twCardNumber', values: ['SYNTHETIC'] },
+      { type: 'employeeNumber', values: ['0000000000'] },
+    ] });
+    const identity = await pending;
+    expect(identity.ldapAttributes).toBeUndefined();
+    expect(JSON.stringify(identity)).not.toContain('SYNTHETIC');
+  });
+
+  test('fragt keine sensiblen Attribute beim Server an', () => {
+    ['twCardNumber', 'twHitagCardNumber', 'employeeNumber', 'userPassword', 'uidNumber']
+      .forEach((name) => expect(EXTRA_ATTRIBUTES).not.toContain(name));
+  });
 });

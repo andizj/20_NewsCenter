@@ -15,7 +15,9 @@ CREATE TABLE users (
   degree            TEXT,                 -- z.B. "Bachelor"
   study_start_year  SMALLINT,             -- z.B. 2024
   -- Sprint 4: Fakultätsschlüssel aus config/studyPrograms.json, z.B. "compsci"
-  faculty           TEXT
+  faculty           TEXT,
+  -- Sprint 4: weitere LDAP-Attribute, nur Anzeige (z.B. {"ou": ["BIF"], "memberOf": ["BIF5D3"]})
+  ldap_attributes   JSONB
 );
 
 -- TAGS
