@@ -6,11 +6,26 @@ const MESSAGE_COLUMNS = `
   m.author_id    AS "authorId",
   u.display_name AS "authorName",
   m.target_role  AS "targetRole",
+  m.target_faculties AS "targetFaculties",
   m.title,
   m.body,
   m.created_at   AS "createdAt",
   COALESCE(array_agg(t.name) FILTER (WHERE t.name IS NOT NULL), '{}') AS tags
 `;
+
+/**
+ * Sichtbarkeit einer Nachricht für einen Nutzer (serverseitig erzwungen):
+ * - Rolle passt oder Nachricht ist für ALL
+ * - keine Ziel-Fakultät gesetzt oder die Fakultät des Nutzers ist enthalten
+ *   (Nutzer ohne Fakultät sehen nur Nachrichten ohne Fakultäts-Targeting)
+ * @param {number} roleParam    - Index des SQL-Parameters mit der Nutzerrolle
+ * @param {number} facultyParam - Index des SQL-Parameters mit der Nutzerfakultät
+ */
+function visibleTo(roleParam, facultyParam) {
+  return `(m.target_role = $${roleParam} OR m.target_role = 'ALL')
+     AND (cardinality(m.target_faculties) = 0
+          OR m.target_faculties @> ARRAY[$${facultyParam}::text])`;
+}
 
 const MESSAGE_JOINS = `
   LEFT JOIN users u         ON m.author_id = u.id
@@ -20,19 +35,21 @@ const MESSAGE_JOINS = `
 
 /**
  * Inserts a new message and returns the created record.
- * @param {{ authorId: string, targetRole: string, title: string, body: string }} param0
+ * @param {{ authorId: string, targetRole: string, targetFaculties?: string[],
+ *           title: string, body: string }} param0
  */
-async function create({ authorId, targetRole, title, body }) {
+async function create({ authorId, targetRole, targetFaculties = [], title, body }) {
   const result = await pool.query(
-    `INSERT INTO messages (author_id, target_role, title, body)
-     VALUES ($1::uuid, $2, $3, $4)
+    `INSERT INTO messages (author_id, target_role, target_faculties, title, body)
+     VALUES ($1::uuid, $2, $3::text[], $4, $5)
      RETURNING id,
-               author_id   AS "authorId",
-               target_role AS "targetRole",
+               author_id        AS "authorId",
+               target_role      AS "targetRole",
+               target_faculties AS "targetFaculties",
                title,
                body,
-               created_at  AS "createdAt"`,
-    [authorId, targetRole, title, body]
+               created_at       AS "createdAt"`,
+    [authorId, targetRole, targetFaculties, title, body]
   );
   return result.rows[0];
 }
@@ -86,9 +103,10 @@ async function addTag(messageId, tagId) {
  * - Else if user has subscriptions: show subscribed-tag messages + untagged messages.
  * - Else: show all messages the user's role can see.
  *
- * @param {{ userRole: string, userId: string, tag?: string, filter?: string }} param0
+ * @param {{ userRole: string, userFaculty?: string|null, userId: string,
+ *           tag?: string, filter?: string }} param0
  */
-async function findFiltered({ userRole, userId, tag, filter }) {
+async function findFiltered({ userRole, userFaculty = null, userId, tag, filter }) {
   if (tag) {
     const result = await pool.query(
       `SELECT ${MESSAGE_COLUMNS}
@@ -99,10 +117,10 @@ async function findFiltered({ userRole, userId, tag, filter }) {
        LEFT JOIN message_tags mt2  ON m.id = mt2.message_id
        LEFT JOIN tags t            ON mt2.tag_id = t.id
        WHERE LOWER(t_filter.name) = LOWER($1)
-         AND (m.target_role = $2 OR m.target_role = 'ALL')
+         AND ${visibleTo(2, 3)}
        GROUP BY m.id, u.display_name
        ORDER BY m.created_at DESC`,
-      [tag, userRole]
+      [tag, userRole, userFaculty]
     );
     return result.rows;
   }
@@ -113,10 +131,10 @@ async function findFiltered({ userRole, userId, tag, filter }) {
       `SELECT ${MESSAGE_COLUMNS}
        FROM messages m
        ${MESSAGE_JOINS}
-       WHERE m.target_role = $1 OR m.target_role = 'ALL'
+       WHERE ${visibleTo(1, 2)}
        GROUP BY m.id, u.display_name
        ORDER BY m.created_at DESC`,
-      [userRole]
+      [userRole, userFaculty]
     );
     return result.rows;
   }
@@ -132,7 +150,7 @@ async function findFiltered({ userRole, userId, tag, filter }) {
       `SELECT ${MESSAGE_COLUMNS}
        FROM messages m
        ${MESSAGE_JOINS}
-       WHERE (m.target_role = $2 OR m.target_role = 'ALL')
+       WHERE ${visibleTo(2, 3)}
          AND (
            m.id IN (
              SELECT message_id FROM message_tags
@@ -142,7 +160,7 @@ async function findFiltered({ userRole, userId, tag, filter }) {
          )
        GROUP BY m.id, u.display_name
        ORDER BY m.created_at DESC`,
-      [userId, userRole]
+      [userId, userRole, userFaculty]
     );
     return result.rows;
   }
@@ -151,25 +169,25 @@ async function findFiltered({ userRole, userId, tag, filter }) {
     `SELECT ${MESSAGE_COLUMNS}
      FROM messages m
      ${MESSAGE_JOINS}
-     WHERE m.target_role = $1 OR m.target_role = 'ALL'
+     WHERE ${visibleTo(1, 2)}
      GROUP BY m.id, u.display_name
      ORDER BY m.created_at DESC`,
-    [userRole]
+    [userRole, userFaculty]
   );
   return result.rows;
 }
 
 /**
  * Full-text search across title, body, and tag names using a list of terms.
- * @param {{ terms: string[], userRole: string }} param0
+ * @param {{ terms: string[], userRole: string, userFaculty?: string|null }} param0
  */
-async function search({ terms, userRole }) {
+async function search({ terms, userRole, userFaculty = null }) {
   const likeTerms = terms.map((term) => `%${term}%`);
   const result = await pool.query(
     `SELECT ${MESSAGE_COLUMNS}
      FROM messages m
      ${MESSAGE_JOINS}
-     WHERE (m.target_role = $1 OR m.target_role = 'ALL')
+     WHERE ${visibleTo(1, 3)}
        AND (
          LOWER(m.title) LIKE ANY($2::text[])
          OR LOWER(m.body) LIKE ANY($2::text[])
@@ -177,7 +195,7 @@ async function search({ terms, userRole }) {
        )
      GROUP BY m.id, u.display_name
      ORDER BY m.created_at DESC`,
-    [userRole, likeTerms]
+    [userRole, likeTerms, userFaculty]
   );
   return result.rows;
 }
@@ -186,16 +204,17 @@ async function search({ terms, userRole }) {
  * Returns a single message by ID, respecting the user's role.
  * @param {string} id
  * @param {string} userRole
+ * @param {string|null} [userFaculty]
  */
-async function findById(id, userRole) {
+async function findById(id, userRole, userFaculty = null) {
   const result = await pool.query(
     `SELECT ${MESSAGE_COLUMNS}
      FROM messages m
      ${MESSAGE_JOINS}
      WHERE m.id = $1::uuid
-       AND (m.target_role = $2 OR m.target_role = 'ALL')
+       AND ${visibleTo(2, 3)}
      GROUP BY m.id, u.display_name`,
-    [id, userRole]
+    [id, userRole, userFaculty]
   );
   return result.rows[0] || null;
 }

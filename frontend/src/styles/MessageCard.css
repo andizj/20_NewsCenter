@@ -146,3 +146,4 @@
 .roleBadge.student { background: rgba(100, 150, 255, 0.15); color: #6ea8ff; }
 .roleBadge.employee { background: rgba(255, 180, 100, 0.15); color: #ffb464; }
 .roleBadge.all { background: rgba(150, 150, 150, 0.15); color: #ccc; }
+.roleBadge.faculty { background: rgba(120, 200, 140, 0.15); color: #7fd49a; }

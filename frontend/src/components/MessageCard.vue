@@ -50,6 +50,14 @@
       <span class="roleBadge" :class="message.targetRole?.toLowerCase()">
           {{ formatRole(message.targetRole) }}
       </span>
+      <span
+        v-for="key in message.targetFaculties || []"
+        :key="'fac-' + key"
+        class="roleBadge faculty"
+        title="Ziel-Fakultät"
+      >
+        🏛 {{ facultyName(key) }}
+      </span>
       <span class="tag" v-for="(tag, index) in message.tags" :key="index">
         #{{ tag }}
       </span>
@@ -60,6 +68,7 @@
 
 <script>
 import api from "../services/api";
+import { getFaculties } from "../services/facultiesService";
 
 const MARK_AS_READ_DELAY_MS = 1500;
 const SUMMARY_DISABLED_STORAGE_PREFIX = "newscenter_summary_disabled_";
@@ -78,6 +87,7 @@ export default {
       summaryDisabled: false,
       summaryRequestId: 0,
       markAsReadTimer: null,
+      facultyNames: {},
     };
   },
   computed: {
@@ -99,6 +109,11 @@ export default {
     },
   },
   mounted() {
+    if (this.message.targetFaculties?.length) {
+      getFaculties().then((list) => {
+        this.facultyNames = Object.fromEntries(list.map((f) => [f.key, f.name]));
+      });
+    }
     this.loadSummaryDisabledState();
     this.summarizeIfEnabled();
   },
@@ -164,6 +179,10 @@ export default {
         return iso;
       }
     },
+    facultyName(key) {
+      return this.facultyNames[key] || key;
+    },
+
     formatRole(role) {
       if (role === "STUDENT") return "🎓 Student";
       if (role === "EMPLOYEE") return "🏢 Employee";

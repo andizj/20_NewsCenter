@@ -1,17 +1,41 @@
 const axios = require("axios");
 const llmService = require("./llmService");
 const messageRepository = require("../repositories/messageRepository");
+const { isKnownFaculty } = require("../utils/studentIdParser");
 
 const ALLOWED_TARGET_ROLES = ["ALL", "STUDENT", "EMPLOYEE"];
 const THESAURUS_API = "https://www.openthesaurus.de/synonyme/search";
 
 
-async function createMessage({ authorId, targetRole, title, body }) {
+/**
+ * Validiert die Ziel-Fakultäten einer Nachricht.
+ * Leer/fehlend = alle Fakultäten. Unbekannte Schlüssel → 400.
+ * @returns {string[]} eindeutige, gültige Fakultätsschlüssel
+ */
+function normalizeTargetFaculties(targetFaculties) {
+  if (targetFaculties === undefined || targetFaculties === null) return [];
+  if (!Array.isArray(targetFaculties) || targetFaculties.some((f) => typeof f !== "string"))
+    throw { status: 400, message: "targetFaculties muss eine Liste von Fakultäten sein." };
+
+  const unique = [...new Set(targetFaculties.map((f) => f.trim()).filter(Boolean))];
+  const unknown = unique.filter((f) => !isKnownFaculty(f));
+  if (unknown.length)
+    throw { status: 400, message: `Unbekannte Fakultät: ${unknown.join(", ")}` };
+  return unique;
+}
+
+async function createMessage({ authorId, targetRole, targetFaculties, title, body }) {
   if (!title || !body)
     throw { status: 400, message: "Bitte Titel und Text angeben." };
 
   const finalTargetRole = ALLOWED_TARGET_ROLES.includes(targetRole) ? targetRole : "ALL";
-  return messageRepository.create({ authorId, targetRole: finalTargetRole, title, body });
+  return messageRepository.create({
+    authorId,
+    targetRole: finalTargetRole,
+    targetFaculties: normalizeTargetFaculties(targetFaculties),
+    title,
+    body,
+  });
 }
 
 const MAX_TAGS_PER_MESSAGE = 3;
@@ -58,11 +82,11 @@ async function getMessageForBroadcast(id) {
   return messageRepository.findByIdAdmin(id);
 }
 
-async function getMessages({ userRole, userId, tag, filter }) {
-  return messageRepository.findFiltered({ userRole, userId, tag, filter });
+async function getMessages({ userRole, userFaculty = null, userId, tag, filter }) {
+  return messageRepository.findFiltered({ userRole, userFaculty, userId, tag, filter });
 }
 
-async function searchMessages({ query, userRole }) {
+async function searchMessages({ query, userRole, userFaculty = null }) {
   if (!query) throw { status: 400, message: "Search query is required" };
 
   let terms = [query.toLowerCase()];
@@ -80,23 +104,23 @@ async function searchMessages({ query, userRole }) {
   }
 
   terms = [...new Set(terms)];
-  return messageRepository.search({ terms, userRole });
+  return messageRepository.search({ terms, userRole, userFaculty });
 }
 
 /**
  * Returns a single message by UUID, checking the user's role.
  * Throws 404 if not found or not visible for this role.
  *
- * @param {{ id: string, userRole: string }} param0
+ * @param {{ id: string, userRole: string, userFaculty?: string|null }} param0
  */
-async function getMessageById({ id, userRole }) {
-  const message = await messageRepository.findById(id, userRole);
+async function getMessageById({ id, userRole, userFaculty = null }) {
+  const message = await messageRepository.findById(id, userRole, userFaculty);
   if (!message) throw { status: 404, message: "Message not found" };
   return message;
 }
 
-async function summarizeMessage({ id, userRole }) {
-  const message = await messageRepository.findById(id, userRole);
+async function summarizeMessage({ id, userRole, userFaculty = null }) {
+  const message = await messageRepository.findById(id, userRole, userFaculty);
 
   if (!message) {
     throw { status: 404, message: "Message not found" };

@@ -65,6 +65,22 @@
           </select>
         </label>
 
+        <div v-if="faculties.length" class="label">
+          Fakultäten
+          <div class="facultyChips" role="group" aria-label="Ziel-Fakultäten">
+            <label
+              v-for="faculty in faculties"
+              :key="faculty.key"
+              class="facultyChip"
+              :class="{ active: form.targetFaculties.includes(faculty.key) }"
+            >
+              <input type="checkbox" :value="faculty.key" v-model="form.targetFaculties" />
+              {{ faculty.name }}
+            </label>
+          </div>
+          <span class="hint">Keine Auswahl = an alle Fakultäten.</span>
+        </div>
+
         <label class="label">
           Titel
           <input ref="titleInput" class="input" v-model.trim="form.title" placeholder="Titel…" required />
@@ -155,6 +171,7 @@
 <script>
 import { getTagSuggestions } from "../services/messagesService";
 import { isAutoTaggingEnabled, onAutoTaggingChange } from "../services/agentSettings";
+import { getFaculties } from "../services/facultiesService";
 
 const SUGGESTION_DEBOUNCE_MS = 600;
 const MIN_TITLE_LENGTH = 3;
@@ -176,6 +193,7 @@ export default {
     return {
       form: {
         targetRole: "ALL",
+        targetFaculties: [],
         title: "",
         body: "",
       },
@@ -191,6 +209,7 @@ export default {
       suggestionTimer: null,
       suggestionRequestId: 0,
       modalBound: false,
+      faculties: [],
     };
   },
   computed: {
@@ -233,7 +252,8 @@ export default {
       },
     },
   },
-  mounted() {
+  async mounted() {
+    getFaculties().then((list) => { this.faculties = list; });
     this.stopAutoTaggingListener = onAutoTaggingChange(this.onAutoTaggingChanged);
   },
   beforeUnmount() {
@@ -246,6 +266,7 @@ export default {
   methods: {
     reset() {
       this.form.targetRole = "ALL";
+      this.form.targetFaculties = [];
       this.form.title = "";
       this.form.body = "";
       this.selectedTags = [];

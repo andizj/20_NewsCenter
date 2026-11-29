@@ -446,7 +446,8 @@ export default {
         const msgResponse = await api.post('/messages', {
           title: payload.title,
           body: payload.body,
-          targetRole: payload.targetRole
+          targetRole: payload.targetRole,
+          targetFaculties: payload.targetFaculties || []
         });
         
         const newMessageId = msgResponse.data.id;
