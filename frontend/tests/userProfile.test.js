@@ -123,7 +123,40 @@ test('missing names use explicit placeholders rather than identifier or email fa
   assert.equal(header.computed.displayName(), 'Nicht verfügbar');
   assert.equal(header.computed.userInitial(), '?');
   assert.equal(settings.computed.displayName(), 'Nicht verfügbar');
-  assert.equal(settings.methods.formatProfileValue.call({ isMissing: settings.methods.isMissing }, { value: '', suffix: '' }), 'Nicht verfügbar');
+  // Profilkarte: leere Felder werden ausgeblendet – nie durch Kennung/E-Mail ersetzt.
+  const rows = settings.computed.profileRows.call({ profile: { ...PROFILE, displayName: '' } });
+  assert.equal(rows.some(row => row.label === 'Name'), false);
+  assert.equal(rows.some(row => row.value === ACCOUNT.id), false);
+  assert.equal(rows.find(row => row.label === 'E-Mail').value, ACCOUNT.email);
+});
+
+test('profile card shows labeled rows per role and hides empty values', () => {
+  const { component } = fixture();
+  const settings = component('views/SettingsView.vue', { AppHeader: component('components/AppHeader.vue') });
+  const rowsFor = profile => Object.fromEntries(
+    settings.computed.profileRows.call({ profile }).map(row => [row.label, row.value])
+  );
+
+  const student = rowsFor({ ...PROFILE, facultyName: 'Computer Science', verband: 'D', group: '3' });
+  assert.equal(student.Rolle, 'Studierende/r');
+  assert.equal(student.Studium, 'Informatik');
+  assert.equal(student.Semester, '5. Semester');
+  assert.equal(student.Verband, 'D');
+  assert.equal(student.Gruppe, '3');
+  assert.equal('Studienbeginnjahr' in student, false);
+
+  const external = rowsFor({ ...ACCOUNT, role: 'EXTERNAL', displayName: NAME, studyProgram: 'Informatik' });
+  assert.deepEqual(Object.keys(external), ['Name', 'E-Mail', 'Rolle']);
+  assert.equal(external.Rolle, 'Extern');
+
+  const employee = rowsFor({
+    ...ACCOUNT, role: 'EMPLOYEE', displayName: NAME,
+    ldapAttributes: { ou: ['People', 'Department X'], title: ['Lektor/in'] },
+  });
+  assert.equal(employee.Rolle, 'Mitarbeiter/in');
+  assert.equal(employee.Department, 'Department X');
+  assert.equal(employee.Funktion, 'Lektor/in');
+  assert.equal('Studium' in employee, false);
 });
 
 test('logout clears the reactive user and the existing session credentials', () => {
