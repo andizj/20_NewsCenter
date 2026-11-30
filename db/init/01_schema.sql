@@ -7,7 +7,7 @@ CREATE TABLE users (
   email        TEXT UNIQUE NOT NULL,
   display_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,            -- placeholder for later auth
-  role VARCHAR(50) NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'EMPLOYEE')),
+  role VARCHAR(50) NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'EMPLOYEE', 'EXTERNAL')),
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Sprint 3: LDAP-Profildaten (additiv, NULL für lokale Konten/Mitarbeiter)
   student_id        TEXT UNIQUE,          -- Studierendenkennung, z.B. "if24b032"

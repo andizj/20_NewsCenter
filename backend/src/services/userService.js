@@ -6,7 +6,11 @@ const { parseStudentId, getFacultyName } = require("../utils/studentIdParser");
 const { calculateSemester } = require("../utils/semester");
 const { parseStudyGroup } = require("../utils/ldapGroups");
 
-const ALLOWED_ROLES = ["STUDENT", "EMPLOYEE"];
+// Lokal registrierte Konten sind weder Studierende noch Mitarbeitende.
+const LOCAL_ACCOUNT_ROLE = "EXTERNAL";
+// FH-Angehörige melden sich per LDAP an – lokale Registrierung mit FH-Adresse
+// ist gesperrt (sonst könnte man fremde FH-Konten vorab belegen).
+const FH_EMAIL_REGEX = /@([a-z0-9-]+\.)*technikum-wien\.at$/i;
 // Placeholder hash that signals the user is LDAP-only (no local login allowed).
 const LDAP_DUMMY_HASH = "$2b$10$INVALID_LOCAL_LOGIN_FOR_LDAP_USER_0000000";
 // Regex that matches Technikum Wien student IDs (e.g. "if22b001").
@@ -14,16 +18,15 @@ const STUDENT_ID_REGEX = /^[a-zA-Z]{2}\d{2}[a-zA-Z]\d{3}$/;
 
 /**
  * Creates a new local user account.
+ * The role is always EXTERNAL and set server-side – a client-supplied role is ignored.
  * Throws { status, message } for expected validation / conflict errors.
  */
-async function createUser({ displayName, email, password, role }) {
-  const normalizedRole = (role || "STUDENT").trim().toUpperCase();
-
-  if (!ALLOWED_ROLES.includes(normalizedRole))
-    throw { status: 400, message: "Invalid role" };
-
+async function createUser({ displayName, email, password }) {
   if (!displayName?.trim() || !email || !password)
     throw { status: 400, message: "displayName, email and password are required" };
+
+  if (FH_EMAIL_REGEX.test(String(email).trim()))
+    throw { status: 400, message: "FH-Angehörige melden sich direkt mit ihrer FH-Kennung an – eine Registrierung ist nicht nötig." };
 
   if (password.length < 8)
     throw { status: 400, message: "Password must be at least 8 characters long" };
@@ -35,7 +38,7 @@ async function createUser({ displayName, email, password, role }) {
       displayName: displayName.trim(),
       email: normalizeEmail(email),
       passwordHash,
-      role: normalizedRole,
+      role: LOCAL_ACCOUNT_ROLE,
     });
   } catch (err) {
     if (err.code === "23505") throw { status: 409, message: "Email already exists" };

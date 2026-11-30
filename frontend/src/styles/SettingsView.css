@@ -56,6 +56,7 @@
   align-self: flex-start;
 }
 .role-student  { background: rgba(120,160,255,0.12); border-color: rgba(120,160,255,0.35); color: var(--color-accent); }
+.role-external { background: rgba(150,150,150,0.12); border-color: rgba(150,150,150,0.35); color: var(--color-text-dim); }
 .role-employee { background: rgba(80,220,140,0.12);  border-color: rgba(80,220,140,0.35);  color: #50dc8c; }
 .role-admin    { background: rgba(255,150,80,0.12);  border-color: rgba(255,150,80,0.35);  color: #ff9650; }
 .role-default  { background: rgba(255,255,255,0.06); border-color: var(--color-border-medium); color: var(--color-text-muted); }

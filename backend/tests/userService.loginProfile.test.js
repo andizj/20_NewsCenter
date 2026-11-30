@@ -197,7 +197,7 @@ describe('login – lokale Konten bleiben unverändert', () => {
   test('Registrierung (createUser) überlässt die Profilfelder leer', async () => {
     const { createUser } = require('../src/services/userService');
     authService.hashPassword.mockResolvedValue('bcrypt-hash');
-    userRepository.create.mockResolvedValue({ id: 'u-reg', email: 'neu@example.com', role: 'STUDENT' });
+    userRepository.create.mockResolvedValue({ id: 'u-reg', email: 'neu@example.com', role: 'EXTERNAL' });
 
     await createUser({ displayName: 'Neu', email: 'neu@example.com', password: 'langer-passwort' });
 
@@ -205,7 +205,7 @@ describe('login – lokale Konten bleiben unverändert', () => {
       displayName: 'Neu',
       email: 'neu@example.com',
       passwordHash: 'bcrypt-hash',
-      role: 'STUDENT',
+      role: 'EXTERNAL',
     });
   });
 

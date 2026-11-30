@@ -46,7 +46,10 @@
       <div v-if="activeForm === 'register'" class="modal-card">
         <button class="close-btn" @click="closeModal">×</button>
         <h2>Registrieren</h2>
-        
+        <p class="switch-mode">
+          Für Externe. FH-Angehörige melden sich direkt mit ihrer FH-Kennung an.
+        </p>
+
         <form @submit.prevent="handleRegister">
           <div class="form-group">
             <label>Name</label>

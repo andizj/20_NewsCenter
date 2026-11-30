@@ -254,7 +254,7 @@ export default {
       return userStore.user?.displayName || 'Nicht verfügbar';
     },
     roleBadgeClass() {
-      const map = { STUDENT: 'role-student', EMPLOYEE: 'role-employee', ADMIN: 'role-admin' };
+      const map = { STUDENT: 'role-student', EMPLOYEE: 'role-employee', EXTERNAL: 'role-external', ADMIN: 'role-admin' };
       return map[this.userRole] ?? 'role-default';
     },
     availableTags() {
@@ -267,13 +267,14 @@ export default {
       const p = this.profile;
       if (!p) return [];
       const isEmployee = p.role === 'EMPLOYEE';
+      const roleLabels = { STUDENT: 'Studierende/r', EMPLOYEE: 'Mitarbeiter/in', EXTERNAL: 'Extern' };
       const ldap = (key, exclude = []) =>
         (p.ldapAttributes?.[key] || []).filter((v) => !exclude.includes(v)).join(', ');
 
       const rows = [
         { label: 'Name', value: p.displayName },
         { label: 'E-Mail', value: p.email },
-        { label: 'Rolle', value: isEmployee ? 'Mitarbeiter/in' : 'Studierende/r' },
+        { label: 'Rolle', value: roleLabels[p.role] || p.role },
       ];
       if (isEmployee) {
         rows.push(
@@ -281,7 +282,7 @@ export default {
           { label: 'Funktion', value: ldap('title') },
           { label: 'Organisation', value: ldap('o') },
         );
-      } else {
+      } else if (p.role === 'STUDENT') {
         rows.push(
           { label: 'Studium', value: p.studyProgram },
           { label: 'Abschluss', value: p.degree },
