@@ -484,9 +484,9 @@ Sprint 3.
   `if24b032` → `BIF` → „Informatik/Computer Science“. Das Kürzel allein ist
   nicht eindeutig (`BSE` = Sports Engineering & Ergonomics, `MSE` = Software
   Engineering).
-- Abschlussnamen gibt es nur für `B` (Bachelor) und `M` (Master). Für
-  Lehrgänge (`L…`) und sonstige Codes (`E…`, `H…`) wird der Name erkannt, der
-  Abschluss bleibt `"unbekannt"`.
+- Abschlussnamen gibt es für `B` (Bachelor) und `M` (Master). Seit der
+  Meeting-Ergänzung vom 03.12.2026 liefert die explizite Positivliste
+  `coursePrograms` zusätzlich `"Lehrgang"`. Andere Codes bleiben `"unbekannt"`.
 - Neue Studiengänge werden ohne Code-Änderung in der JSON-Datei ergänzt.
 
 **Bis zu 3 Themen pro Nachricht** (19.11.2026).
@@ -537,12 +537,17 @@ Roadmap-Ziels „Erweitertes Org-Targeting“.
 
   | Schlüssel | Fakultät | Studiengänge (FH-Code) |
   |---|---|---|
-  | `compsci` | Computer Science | BIF, BWI, MAD, MCT, MCS, MQE, MSE, MWI |
-  | `electronic` | Electronic Engineering | BEL, BIC, MES, MIO, MLE |
+  | `compsci` | Computer Science & Applied Mathematics | BIF, BWI, MAD, MCT, MCS, MQE, MSE, MWI |
+  | `electronic` | Electronic Engineering & Entrepreneurship | BEL, BIC, MES, MIO, MLE |
   | `industrial` | Industrial Engineering | BEE, BIW, BMB, BMR, BHE, MIB, MTM, MGT, MMB, MEE, MRE |
   | `lifescience` | Life Science Engineering | BBE, BUB, BSE, MGR, MME, MST, MTE, MUT |
   | `academy` | Technikum Wien Academy | L-Codes (Lehrgänge) |
 
+- Anzeigenamen am 03.12.2026 mit der [offiziellen Fakultätsübersicht](https://www.technikum-wien.at/fakultaeten/)
+  abgeglichen: `compsci` und `electronic` auf die vollständigen Bezeichnungen
+  korrigiert. `GET /users/me` ermittelt `facultyName` bei jedem Abruf aus der Config
+  anhand des gespeicherten Fakultätsschlüssels. Auch bestehende Profile erhalten
+  die Korrektur beim nächsten Laden, ohne erneuten Login oder Datenmigration.
 - Der Kennungsparser liefert zusätzlich `faculty` (`if24b032` → `compsci`).
   Unbekannte Kürzel ergeben `"unbekannt"`, gespeichert wird dann `NULL`.
 - Die Fakultät wird beim LDAP-Login in `users.faculty` gespeichert (Migration
@@ -570,7 +575,7 @@ Roadmap-Ziels „Erweitertes Org-Targeting“.
 - Neuer Endpunkt `GET /api/v1/faculties` (Alias `/faculties`) liefert
   `[{ key, name }]` aus der Config.
 - Frontend: Fakultäts-Chips im Dialog „Nachricht erstellen“ (keine Auswahl =
-  alle), grünes Badge „🏛 Computer Science“ auf der Nachricht.
+  alle), grünes Badge „🏛 Computer Science & Applied Mathematics“ auf der Nachricht.
 
 **LDAP-Diagnose-Skript** (29.11.2026, nicht committet).
 `backend/scripts/ldap-diagnose.js` meldet sich wie der Login an (StartTLS +
@@ -755,8 +760,8 @@ App mit echtem LDAP ist weiterhin nicht dokumentiert.
 - **Semester weiterhin berechnet.** Das LDAP liefert das Semester auch
   (`BIF5`), es wird aber noch nicht verwendet.
 - **Fakultäten unvollständig.** E-Codes, `HSA`, `LAY`, `LLY`, `LME`, `LPC` und
-  `LPE` haben keine Fakultät. Academy-Kennungen werden vom Parser nicht
-  erkannt (nur `b`/`m`), die Academy-Zuordnung greift daher derzeit nicht.
+  `LPE` haben keine Fakultät. Konfigurierte Academy-Codes werden vom Parser
+  erkannt; dieser akzeptiert auch `l`. Die frühere Aussage „nur b/m“ war falsch.
 - **Autoren sehen eigene Nachrichten nicht,** wenn sie an eine andere Fakultät
   gerichtet sind (wie bisher bei Rollen).
 - Nach den Migrationen ist ein **neuer Login** nötig, damit JWT und Profil
@@ -773,6 +778,140 @@ App mit echtem LDAP ist weiterhin nicht dokumentiert.
   API „Informatik/Computer Science“.
 - Sprint-3-Punkt 6 („Mitarbeiterkennung undefiniert“) gilt weiter. Lokale
   Konten sind seit Sprint 4 aber nicht mehr `STUDENT`, sondern `EXTERNAL`.
+
+---
+
+## Sprint-4-Meeting-Ergänzungen (03.12.2026)
+
+Diese Ergänzung umfasst ausschließlich Lehrgang-Klassifizierung, die Modellwahl
+für bestehende Zusammenfassungen und getrennte OpenAI-/Claude-Keys.
+
+### 1. Lehrgang-Zuordnung
+
+- `backend/src/config/studyPrograms.json` enthält `coursePrograms` als explizite
+  Positivliste der bereits als Academy-Lehrgänge zugeordneten Codes. Es werden
+  keine zusätzlichen fachlichen Zuordnungen für sonstige L-/E-/H-Codes geraten.
+- `studentIdParser` liefert `degree: "Lehrgang"` nur bei einem bekannten Code in
+  dieser Liste und wenn kein Bachelor-/Master-Abschluss vorliegt. Beispiel:
+  **synthetisch** `pw24l001` → `LPW` → Web-Development. `xy24l001`, `if24x032`,
+  `EAM` und Kennungen wie `m.mustermann` werden nicht zu Lehrgängen.
+- Speicherung beim ersten und weiteren LDAP-Login erfolgt über die bestehenden
+  Profilspalten. Es ist keine zusätzliche DB-Migration erforderlich. Die technische
+  Rolle bleibt `STUDENT`; bestehende `EMPLOYEE`-/lokale Konten werden nicht zu
+  Lehrgängen umklassifiziert. `GET /users/me` erkennt auch bereits gespeicherte
+  Studierendenkennungen, deren alter Abschluss noch `unbekannt` ist.
+- Die Profilkarte zeigt **Lehrgang** (Name) und **Studienart: Lehrgang**.
+
+### 2. Anbieter- und Modellauswahl
+
+- Einstellungen → Message Agent: Anbieter wählen, verfügbare Modelle laden,
+  Modell auswählen und **Auswahl speichern**. Im Browser werden ausschließlich
+  `provider` und `model` gespeichert; die Präferenz gilt für diesen Browser.
+- Neue JWT-geschützte Routen: `GET /api/v1/llm/providers` liefert öffentliche
+  Anbieterinformationen und einen booleschen Konfigurationsstatus;
+  `GET /api/v1/llm/models?provider=…` lädt den aktuellen Modellkatalog.
+  Beide Routen sind auch ohne `/api/v1` erreichbar.
+- Ollama verwendet `/v1/models` (installierte Modelle). OpenAI verwendet den
+  Modellkatalog und filtert auf Textmodell-Familien ohne Audio/Bild/Embedding.
+  Anthropic verwendet seinen paginierten Modellkatalog mit `x-api-key` und
+  `anthropic-version`. Ein Fehler oder fehlender Key erzeugt keine erfundene Liste.
+- `MessageCard` sendet die gespeicherte Auswahl an die bestehende
+  `POST /messages/{id}/summarize`-Route, z.B.
+  `{ "provider": "openai", "model": "gpt-4o-mini" }`. Sichtbarkeitsprüfung bleibt
+  vorgeschaltet. Der bestehende `llmService` prüft die Auswahl gegen den
+  Anbieter-Katalog und verwendet sie im Chat-Completions-Aufruf. Ohne Auswahl
+  bleibt der Server-Standard aktiv. Es gibt keine zweite Zusammenfassungslogik.
+
+### 3. Getrennte API-Keys und Demo
+
+- `OPENAI_API_KEY` und `ANTHROPIC_API_KEY` werden getrennt auf dem **Server** gesetzt:
+  Docker → ignorierte `.env` im Projekt-Root, lokales npm → `backend/.env`.
+  Die Vorlage `.env.example` enthält ausschließlich leere Key-Felder.
+- Kein Key und keine maskierte Key-Zeichenfolge wird zurückgegeben oder im Browser
+  gespeichert. Logs/Fehler enthalten keine Provider-Fehlertexte oder Credentials.
+  `backend/.dockerignore` verhindert, dass `.env` in das Backend-Image kopiert wird.
+- OpenAI und Claude verwenden weiterhin denselben OpenAI-kompatiblen
+  Chat-Completions-Code. Ollama bleibt ohne Cloud-Key verfügbar. Die bisherige
+  `LLM_BASE_URL`-/`LLM_API_KEY`-Konfiguration bleibt als generischer Anbieter erhalten.
+- Vor der Demonstration: Ollama starten, `llama3.2:3b` und für einen sichtbaren
+  Modellwechsel `llama3.2:1b` installieren; echte OpenAI-/Claude-Keys konfigurieren;
+  `docker compose up -d --build backend frontend` ausführen. In den Einstellungen
+  Anbieter und Modell speichern, anschließend eine neue Zusammenfassung erzeugen.
+  Für die Profilvorführung ein echtes Lehrgangskonto mit bestätigtem Code bereithalten.
+
+### Verifikation dieser Ergänzung
+
+- Backend: **16 Suites / 287 Tests bestanden** (`npm test -- --runInBand`).
+- Frontend: **15 Tests bestanden** (`npm test`), inklusive gespeicherter Auswahl
+  bis zum echten `MessageCard`-Request und Schutz gegen verspätete Modellantworten.
+- `npm run lint -- --no-fix` erfolgreich; `npm run build` erfolgreich. Hinweise
+  betreffen veraltete Browserslist-Daten und bestehende Asset-/Bundle-Größen.
+- `docker compose config --quiet` erfolgreich (bestehender Hinweis zu `version`).
+- Neue Backend-Tests decken Auswahl → Summary-Route → Provider, getrennte Keys,
+  Modellvalidierung, Authentifizierung und Credential-Redaktion mit Mocks ab.
+- **Nicht live verifiziert:** OpenAI/Claude mit echten Keys sowie echtes
+  Lehrgangs-LDAP-Login. Der lokale Ollama-Livecheck konnte den Dienst auf
+  `localhost:11434` nicht erreichen; für die Demo muss Ollama laufen.
+
+---
+
+## Ergänzung – Groq als KI-Anbieter (03.12.2026)
+
+- **Einstellungen → Message Agent** bietet zusätzlich **Groq** an. Anbieter wählen,
+  Modelle laden, ein Modell auswählen und **Auswahl speichern**. Die bestehende
+  Browser-Präferenz speichert ausschließlich `{ provider: "groq", model: "…" }`
+  und wird beim erneuten Öffnen der Einstellungen wiederhergestellt.
+- Die Integration erweitert `backend/src/services/llmService.js`. Sie verwendet
+  die feste Basisadresse **`https://api.groq.com/openai/v1`** und den gemeinsamen
+  OpenAI-kompatiblen Chat-Completions-Code.
+- `GET /api/v1/llm/models?provider=groq` lädt dynamisch `GET /models` bei Groq mit
+  serverseitiger Bearer-Authentifizierung. Inaktive Modelle sowie bekannte Audio-,
+  TTS- und Moderationsmodelle werden für Zusammenfassungen ausgefiltert. Es gibt
+  keine fest hinterlegte Auswahlliste. Fehlt das bevorzugte Standardmodell, wird
+  ein verfügbares Modell vorgeschlagen; ein leerer Katalog bleibt leer.
+- `MessageCard` übermittelt die gespeicherte Auswahl an die bestehende Summary-Route.
+  Nach Sichtbarkeitsprüfung und Validierung gegen den aktuellen Groq-Katalog setzt
+  der Service genau dieses Modell im `POST /chat/completions`-Request ein.
+- **`GROQ_API_KEY`** wird ausschließlich auf dem Server gesetzt: mit Docker in der
+  ignorierten Root-`.env`, bei lokalem npm in `backend/.env` bzw. der Server-Umgebung.
+  `docker-compose.yml` reicht den Key nur an das Backend weiter. Die Anbieter-API
+  liefert zum Key lediglich `configured: true/false`; Modellantworten enthalten nur ID und
+  Anzeigename. Provider-Fehlerdetails, Request-Header und Keys werden weder an den
+  Browser zurückgegeben noch protokolliert. Ein fehlender Groq-Key führt zu `503`,
+  auch wenn Keys anderer Anbieter gesetzt sind.
+- Optional: `GROQ_MODEL` setzt das bevorzugte Standardmodell (Vorgabe
+  `llama-3.3-70b-versatile`); `LLM_PROVIDER=groq` macht Groq zum Server-Standard für
+  Anfragen ohne Browser-Auswahl. Eine gespeicherte Modellauswahl hat Vorrang.
+  Nach Änderungen der Docker-Umgebung: `docker compose up -d backend`.
+
+### Verifikation der Groq-Erweiterung
+
+- Backend: **16 Suites / 305 Tests bestanden** (`npm test -- --runInBand`).
+- Frontend: **17 Tests bestanden** (`npm test`). Der Groq-Test prüft Anbieterwechsel,
+  dynamisches Laden, Speichern, Wiederherstellen und die Auswahl im `MessageCard`-Request.
+- Service-/API-Tests prüfen die feste Groq-Adresse, den eigenen Server-Key, das
+  tatsächlich verwendete Modell, Katalogfilter und Modellvalidierung sowie fehlende
+  Keys und Fehlerantworten ohne Credentials. Cloud-Aufrufe sind gemockt; Groq wurde
+  nicht mit einem echten API-Key live aufgerufen.
+- `npm run lint -- --no-fix`, `npm run build` und `docker compose config --quiet`
+  erfolgreich. Bestehende Hinweise: Browserslist-Daten, Asset-/Bundle-Größen und
+  das veraltete Compose-`version`-Feld.
+
+---
+
+## Sprint-4-Abschlussprüfung (16.12.2026)
+
+- Integrationsbasis ist `origin/main`; Sprint 4 enthält dessen vollständigen Stand
+  einschließlich Mehrfach-Tags sowie die integrierten Sprint-1–3-Funktionen.
+- Backend: **16 Suites / 308 Tests bestanden**; Frontend: **17 Tests bestanden**.
+- Frontend-Lint (`--no-fix`), Produktionsbuild, `docker compose config --quiet`
+  und `git diff --check` erfolgreich. Bestehende Build-/Compose-Hinweise wie oben.
+- Migrationen `001`–`005` sind vorhanden; Fakultäten, Ziel-Fakultäten,
+  LDAP-Attribute und EXTERNAL entsprechen auch dem Schema für Neuinstallationen.
+  Die Lehrgangsergänzung verwendet vorhandene Profilspalten.
+- LLM-Credentials stammen ausschließlich aus der Server-Umgebung bzw. ignorierten
+  lokalen `.env`-Dateien. Die eingecheckte Vorlage enthält leere API-Key-Werte.
+- LDAP- und Cloud-Provider-Aufrufe werden in den automatisierten Tests gemockt.
 
 ---
 
@@ -849,6 +988,13 @@ Zugangsdaten und API-Keys werden nie committet.
 | `LLM_API_KEY` | API-Key des Anbieters (leer bei lokalem Ollama) | leer |
 | `LLM_MODEL` | Modellname | `llama3.2:3b` |
 | `LLM_TIMEOUT_MS` | Timeout der LLM-Anfrage | `60000` |
+| `LLM_PROVIDER` | Optionaler Server-Standardanbieter | leer (bisherige Konfiguration), `ollama`, `openai`, `anthropic`, `groq`, `configured` |
+| `OLLAMA_BASE_URL` | Ollama-Endpunkt bei expliziter Anbieterwahl | Docker: `http://host.docker.internal:11434/v1` |
+| `OPENAI_API_KEY` | Separater OpenAI-Key, ausschließlich serverseitig | leer |
+| `ANTHROPIC_API_KEY` | Separater Claude-Key, ausschließlich serverseitig | leer |
+| `GROQ_API_KEY` | Separater Groq-Key, ausschließlich serverseitig | leer |
+| `OPENAI_MODEL`, `ANTHROPIC_MODEL` | Bevorzugte Standardmodelle | `gpt-4o-mini`, `claude-haiku-4-5` |
+| `GROQ_MODEL` | Bevorzugtes Groq-Standardmodell | `llama-3.3-70b-versatile` |
 | `VUE_APP_API_URL` | Backend-Adresse für das Frontend | `http://localhost:3000` |
 
 Nach einer Änderung der `.env` mit Docker: `docker compose up -d backend`
