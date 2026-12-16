@@ -50,6 +50,15 @@ beforeEach(() => {
 
 describe('login – neue LDAP-Benutzer (Integration)', () => {
 
+  test('speichert Lehrgang im bestehenden Profilfeld ohne neue technische Rolle', async () => {
+    const result = await login({ email: 'pw24l001', password: 'secret' });
+    expect(userRepository.create).toHaveBeenCalledWith(expect.objectContaining({
+      studentId: 'pw24l001', studyProgram: 'Web-Development', degree: 'Lehrgang',
+      role: 'STUDENT', faculty: 'academy',
+    }));
+    expect(result.user.role).toBe('STUDENT');
+  });
+
   test('speichert das Profil aus der Kennung beim ersten Login', async () => {
     const result = await login({ email: 'if24b032', password: 'secret' });
 
@@ -121,6 +130,19 @@ describe('login – neue LDAP-Benutzer (Integration)', () => {
 });
 
 describe('login – bestehende LDAP-Benutzer (Integration)', () => {
+
+  test('aktualisiert die Lehrgang-Klassifizierung beim nächsten Login', async () => {
+    userRepository.findByEmail.mockResolvedValue(ldapRow({ email: 'pw24l001@technikum-wien.at' }));
+    await login({ email: 'pw24l001', password: 'secret' });
+    expect(userRepository.updateProfile).toHaveBeenCalledWith('u-ldap', expect.objectContaining({ degree: 'Lehrgang' }));
+  });
+
+  test('ein bestehendes Mitarbeiterkonto erhält auch bei passender Kennung kein Lehrgang-Profil', async () => {
+    userRepository.findByEmail.mockResolvedValue(ldapRow({ role: 'EMPLOYEE', email: 'pw24l001@technikum-wien.at' }));
+    const result = await login({ email: 'pw24l001', password: 'secret' });
+    expect(result.user.role).toBe('EMPLOYEE');
+    expect(userRepository.updateProfile).not.toHaveBeenCalled();
+  });
 
   test('führt das Profil nach jedem erfolgreichen LDAP-Login fort', async () => {
     userRepository.findByEmail.mockResolvedValue(ldapRow());

@@ -78,6 +78,10 @@ async function getMyProfile(userId) {
   if (!user) throw { status: 404, message: "User not found" };
 
   const profile = await userRepository.findProfileById(userId);
+  // Auch bestehende Profile ohne erneuten Login anhand der bestätigten Codes
+  // erkennen. Die technische Rolle bleibt unverändert; Mitarbeiter sind ausgeschlossen.
+  const parsed = parseStudentId(profile?.studentId);
+  const isCourse = user.role === "STUDENT" && parsed.degree === "Lehrgang";
 
   return {
     id: user.id,
@@ -85,7 +89,7 @@ async function getMyProfile(userId) {
     email: user.email,
     role: user.role,
     studyProgram: profile?.studyProgram ?? null,
-    degree: profile?.degree ?? null,
+    degree: isCourse ? "Lehrgang" : profile?.degree === "Lehrgang" ? "unbekannt" : profile?.degree ?? null,
     studyStartYear: profile?.studyStartYear ?? null,
     currentSemester: calculateSemester(profile?.studyStartYear ?? null),
     faculty: profile?.faculty ?? null,
@@ -111,9 +115,10 @@ function studyGroupFields(ldapAttributes) {
  * @param {string} ldapUsername
  * @returns {{ studentId: string, studyProgram: string, degree: string, studyStartYear: number }|null}
  */
-function deriveProfile(ldapUsername) {
+function deriveProfile(ldapUsername, role) {
   const parsed = parseStudentId(ldapUsername);
   if (!parsed.valid) return null;
+  if (parsed.degree === "Lehrgang" && role !== "STUDENT") return null;
 
   return {
     studentId: parsed.studentId,
@@ -180,11 +185,11 @@ async function login({ email: emailInput, password }) {
       const displayName = ldapIdentity?.profileReadStatus === "ok" && typeof ldapIdentity.displayName === "string"
         ? ldapIdentity.displayName.trim() : "";
       // Profil aus der Kennung ableiten (Studiengang, Abschluss, Studienbeginn).
-      const profile = deriveProfile(ldapUsername);
+      const role = dbUser?.role ?? (STUDENT_ID_REGEX.test(ldapUsername) ? "STUDENT" : "EMPLOYEE");
+      const profile = deriveProfile(ldapUsername, role);
 
       // JIT provisioning: create DB record on first LDAP login.
       if (!dbUser) {
-        const role = STUDENT_ID_REGEX.test(ldapUsername) ? "STUDENT" : "EMPLOYEE";
         authUser = await userRepository.create({
           // Empty is deliberately "not available", never a guessed name/kennung.
           displayName,

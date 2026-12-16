@@ -23,6 +23,7 @@ const publicUser = () => row && ({ id: row.id, email: row.email, role: row.role,
 const profile = () => row && ({
   studentId: row.student_id ?? null, studyProgram: row.study_program ?? null,
   degree: row.degree ?? null, studyStartYear: row.study_start_year ?? null, faculty: row.faculty ?? null,
+  ldapAttributes: row.ldap_attributes ?? null,
 });
 const postLogin = () => fetch(baseUrl + '/api/v1/users/login', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -91,8 +92,34 @@ test('existing account: login and profile API expose the persisted LDAP name wit
   expect(profileResponse.status).toBe(200);
   expect(await profileResponse.json()).toEqual({
     ...login.user, studyProgram: 'Informatik/Computer Science', degree: 'Bachelor', studyStartYear: 2024,
-    currentSemester: calculateSemester(2024), facultyName: 'Computer Science', ldapAttributes: null, verband: null, group: null,
+    currentSemester: calculateSemester(2024), facultyName: 'Computer Science & Applied Mathematics', ldapAttributes: null, verband: null, group: null,
   });
+});
+
+test.each([
+  ['BIF', 'if24b032', 'Informatik/Computer Science', 'compsci', 'Computer Science & Applied Mathematics'],
+  ['BEL', 'el24b001', 'Elektronik', 'electronic', 'Electronic Engineering & Entrepreneurship'],
+])('%s: existing profiles expose the full faculty name without another login or database writes', async (program, studentId, studyProgram, faculty, facultyName) => {
+  Object.assign(row, {
+    email: `${studentId}@technikum-wien.at`, display_name: DISPLAY_NAME,
+    student_id: studentId, study_program: studyProgram, degree: 'Bachelor', study_start_year: 2024, faculty,
+    ldap_attributes: { employeeType: [program], memberOf: ['TW_STD', `${program}4D3`, `${program}5D3`] },
+  });
+  const storedRow = structuredClone(row);
+  const token = jwt.sign({ userId: USER_ID, email: row.email, role: row.role, faculty }, KEY, { expiresIn: '2h' });
+
+  const response = await getProfile(token);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    ...publicUser(), studyProgram, degree: 'Bachelor', studyStartYear: 2024,
+    currentSemester: calculateSemester(2024), faculty, facultyName,
+    ldapAttributes: row.ldap_attributes, verband: 'D', group: '3',
+  });
+  expect(row).toEqual(storedRow);
+  expect(ldapLogin).not.toHaveBeenCalled();
+  expect(comparePassword).not.toHaveBeenCalled();
+  expect(pool.query.mock.calls.every(([sql]) => /^\s*SELECT\b/i.test(sql))).toBe(true);
 });
 
 test('new LDAP account stores the source name directly and still derives study information from the UID', async () => {

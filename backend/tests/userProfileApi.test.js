@@ -61,6 +61,22 @@ beforeEach(() => {
 
 describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
 
+  test('erkennt einen bestätigten Lehrgang auch bei einem alten unbekannten Abschluss', async () => {
+    userRepository.findProfileById.mockResolvedValue({
+      studentId: 'pw24l001', studyProgram: 'Web-Development', degree: 'unbekannt', faculty: 'academy',
+    });
+    const res = await get('/api/v1/users/me', signToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ degree: 'Lehrgang', studyProgram: 'Web-Development', role: 'STUDENT' });
+  });
+
+  test.each(['EMPLOYEE', 'EXTERNAL'])('klassifiziert %s nicht anhand der Kennung als Lehrgang', async role => {
+    userRepository.findById.mockResolvedValue({ id: USER_ID, role });
+    userRepository.findProfileById.mockResolvedValue({ studentId: 'pw24l001', degree: 'unbekannt' });
+    const res = await get('/api/v1/users/me', signToken({ role }));
+    expect((await res.json()).degree).not.toBe('Lehrgang');
+  });
+
   test('gibt Konto- und Profilfelder plus dynamisches Semester zurück', async () => {
     const res = await get('/api/v1/users/me', signToken());
     const body = await res.json();
@@ -91,7 +107,7 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
       studyStartYear: 2024,
       currentSemester: calculateSemester(2024),
       faculty: 'compsci',
-      facultyName: 'Computer Science',
+      facultyName: 'Computer Science & Applied Mathematics',
       ldapAttributes: null,
       verband: null,
       group: null,

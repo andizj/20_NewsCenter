@@ -3,6 +3,12 @@
     "B": "Bachelor",
     "M": "Master"
   },
+  "coursePrograms": [
+    "LBK", "LBN", "LBU", "LDO", "LDP", "LDQ",
+    "LHA", "LHS", "LHZ", "LIO", "LIP", "LIQ",
+    "LPA", "LPJ", "LPN", "LPP", "LPW", "LRA",
+    "LRN", "LRZ", "LUE", "LUN", "LUX"
+  ],
   "studyPrograms": {
     "BBE": "Biomedical Engineering",
     "BEE": "Erneuerbare Energien",
@@ -74,7 +80,7 @@
   },
   "faculties": {
     "compsci": {
-      "name": "Computer Science",
+      "name": "Computer Science & Applied Mathematics",
       "programs": [
         "BIF",
         "BWI",
@@ -87,7 +93,7 @@
       ]
     },
     "electronic": {
-      "name": "Electronic Engineering",
+      "name": "Electronic Engineering & Entrepreneurship",
       "programs": [
         "BEL",
         "BIC",

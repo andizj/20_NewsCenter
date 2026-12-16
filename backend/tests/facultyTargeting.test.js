@@ -72,8 +72,11 @@ describe('Fakultäts-Targeting – Sichtbarkeit (serverseitig)', () => {
 });
 
 describe('Fakultäts-Config', () => {
-  test('listFaculties liefert Schlüssel und Namen', () => {
-    expect(listFaculties()).toContainEqual({ key: 'compsci', name: 'Computer Science' });
+  test.each([
+    ['compsci', 'Computer Science & Applied Mathematics'],
+    ['electronic', 'Electronic Engineering & Entrepreneurship'],
+  ])('listFaculties liefert den vollständigen Anzeigenamen für %s', (key, name) => {
+    expect(listFaculties()).toContainEqual({ key, name });
   });
 
   test('isKnownFaculty erkennt nur konfigurierte Schlüssel', () => {

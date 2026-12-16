@@ -10,6 +10,7 @@ const {
   studyPrograms: STUDY_PROGRAMS,
   degrees: DEGREES,
   faculties: FACULTIES,
+  coursePrograms: COURSE_PROGRAMS,
 } = require("../config/studyPrograms.json");
 
 /** Studiengangskürzel (z.B. "BIF") → Fakultätsschlüssel (z.B. "compsci"). */
@@ -40,21 +41,25 @@ function parseStudentId(rawId) {
   const degreeCode = studentId.slice(4, 5);
   const number = studentId.slice(5, 8);
   const programKey = `${degreeCode}${studyProgramCode}`.toUpperCase();
+  const studyProgram = lookup(STUDY_PROGRAMS, programKey);
+  const degree = lookup(DEGREES, degreeCode.toUpperCase());
+  // Nur explizit bestätigte Codes, niemals ein Fallback für unbekannte Abschlüsse.
+  const isCourse = degree === UNKNOWN && studyProgram !== UNKNOWN && COURSE_PROGRAMS.includes(programKey);
 
   return {
     valid: true,
     studentId,
     studyProgramCode,
-    studyProgram: lookup(STUDY_PROGRAMS, programKey),
+    studyProgram,
     studyStartYear: 2000 + Number(yearPart),
     degreeCode,
-    degree: lookup(DEGREES, degreeCode.toUpperCase()),
+    degree: isCourse ? "Lehrgang" : degree,
     number,
     faculty: lookup(PROGRAM_TO_FACULTY, programKey),
   };
 }
 
-/** Anzeigename einer Fakultät (z.B. "compsci" → "Computer Science"), sonst null. */
+/** Anzeigename einer konfigurierten Fakultät, sonst null. */
 function getFacultyName(facultyKey) {
   if (!facultyKey || !Object.prototype.hasOwnProperty.call(FACULTIES, facultyKey)) return null;
   return FACULTIES[facultyKey].name;
