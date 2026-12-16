@@ -7,13 +7,17 @@ CREATE TABLE users (
   email        TEXT UNIQUE NOT NULL,
   display_name TEXT NOT NULL,
   password_hash TEXT NOT NULL,            -- placeholder for later auth
-  role VARCHAR(50) NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'EMPLOYEE')),
+  role VARCHAR(50) NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'EMPLOYEE', 'EXTERNAL')),
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Sprint 3: LDAP-Profildaten (additiv, NULL für lokale Konten/Mitarbeiter)
   student_id        TEXT UNIQUE,          -- Studierendenkennung, z.B. "if24b032"
   study_program     TEXT,                 -- z.B. "Informatik"
   degree            TEXT,                 -- z.B. "Bachelor"
-  study_start_year  SMALLINT              -- z.B. 2024
+  study_start_year  SMALLINT,             -- z.B. 2024
+  -- Sprint 4: Fakultätsschlüssel aus config/studyPrograms.json, z.B. "compsci"
+  faculty           TEXT,
+  -- Sprint 4: weitere LDAP-Attribute, nur Anzeige (z.B. {"ou": ["BIF"], "memberOf": ["BIF5D3"]})
+  ldap_attributes   JSONB
 );
 
 -- TAGS
@@ -29,6 +33,8 @@ CREATE TABLE messages (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   author_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_role VARCHAR(50) NOT NULL DEFAULT 'ALL',
+  -- Sprint 4: Ziel-Fakultäten (z.B. {compsci}); leer = alle Fakultäten
+  target_faculties TEXT[] NOT NULL DEFAULT '{}',
   title      TEXT NOT NULL,
   body       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

@@ -50,6 +50,15 @@ beforeEach(() => {
 
 describe('login – neue LDAP-Benutzer (Integration)', () => {
 
+  test('speichert Lehrgang im bestehenden Profilfeld ohne neue technische Rolle', async () => {
+    const result = await login({ email: 'pw24l001', password: 'secret' });
+    expect(userRepository.create).toHaveBeenCalledWith(expect.objectContaining({
+      studentId: 'pw24l001', studyProgram: 'Web-Development', degree: 'Lehrgang',
+      role: 'STUDENT', faculty: 'academy',
+    }));
+    expect(result.user.role).toBe('STUDENT');
+  });
+
   test('speichert das Profil aus der Kennung beim ersten Login', async () => {
     const result = await login({ email: 'if24b032', password: 'secret' });
 
@@ -63,6 +72,7 @@ describe('login – neue LDAP-Benutzer (Integration)', () => {
       studyProgram: 'Informatik/Computer Science',
       degree: 'Bachelor',
       studyStartYear: 2024,
+      faculty: 'compsci',
     });
     expect(userRepository.updateProfile).not.toHaveBeenCalled();
     expect(result.message).toBe('Login erfolgreich');
@@ -121,6 +131,19 @@ describe('login – neue LDAP-Benutzer (Integration)', () => {
 
 describe('login – bestehende LDAP-Benutzer (Integration)', () => {
 
+  test('aktualisiert die Lehrgang-Klassifizierung beim nächsten Login', async () => {
+    userRepository.findByEmail.mockResolvedValue(ldapRow({ email: 'pw24l001@technikum-wien.at' }));
+    await login({ email: 'pw24l001', password: 'secret' });
+    expect(userRepository.updateProfile).toHaveBeenCalledWith('u-ldap', expect.objectContaining({ degree: 'Lehrgang' }));
+  });
+
+  test('ein bestehendes Mitarbeiterkonto erhält auch bei passender Kennung kein Lehrgang-Profil', async () => {
+    userRepository.findByEmail.mockResolvedValue(ldapRow({ role: 'EMPLOYEE', email: 'pw24l001@technikum-wien.at' }));
+    const result = await login({ email: 'pw24l001', password: 'secret' });
+    expect(result.user.role).toBe('EMPLOYEE');
+    expect(userRepository.updateProfile).not.toHaveBeenCalled();
+  });
+
   test('führt das Profil nach jedem erfolgreichen LDAP-Login fort', async () => {
     userRepository.findByEmail.mockResolvedValue(ldapRow());
 
@@ -131,6 +154,7 @@ describe('login – bestehende LDAP-Benutzer (Integration)', () => {
       studyProgram: 'Informatik/Computer Science',
       degree: 'Bachelor',
       studyStartYear: 2022,
+      faculty: 'compsci',
     });
     expect(userRepository.create).not.toHaveBeenCalled();
     expect(userRepository.updateLdapDisplayName).toHaveBeenCalledWith('u-ldap', LDAP_DISPLAY_NAME);
@@ -195,7 +219,7 @@ describe('login – lokale Konten bleiben unverändert', () => {
   test('Registrierung (createUser) überlässt die Profilfelder leer', async () => {
     const { createUser } = require('../src/services/userService');
     authService.hashPassword.mockResolvedValue('bcrypt-hash');
-    userRepository.create.mockResolvedValue({ id: 'u-reg', email: 'neu@example.com', role: 'STUDENT' });
+    userRepository.create.mockResolvedValue({ id: 'u-reg', email: 'neu@example.com', role: 'EXTERNAL' });
 
     await createUser({ displayName: 'Neu', email: 'neu@example.com', password: 'langer-passwort' });
 
@@ -203,7 +227,7 @@ describe('login – lokale Konten bleiben unverändert', () => {
       displayName: 'Neu',
       email: 'neu@example.com',
       passwordHash: 'bcrypt-hash',
-      role: 'STUDENT',
+      role: 'EXTERNAL',
     });
   });
 
@@ -284,13 +308,14 @@ describe('login – LDAP-Anzeigenamen und Fehlerbehandlung', () => {
 
 describe('login – JWT und Response-Struktur unverändert', () => {
 
-  test('JWT-Payload enthält weiterhin nur id, email und role', async () => {
+  test('JWT-Payload enthält id, email, role und faculty', async () => {
     await login({ email: 'if24b032', password: 'secret' });
 
     expect(authService.generateToken).toHaveBeenCalledWith({
       id: 'u-new',
       email: 'if24b032@technikum-wien.at',
       role: 'STUDENT',
+      faculty: 'compsci',
     });
   });
 
@@ -298,8 +323,33 @@ describe('login – JWT und Response-Struktur unverändert', () => {
     const result = await login({ email: 'if24b032', password: 'secret' });
 
     expect(Object.keys(result).sort()).toEqual(['message', 'token', 'user']);
-    expect(Object.keys(result.user).sort()).toEqual(['displayName', 'email', 'id', 'role']);
+    expect(Object.keys(result.user).sort()).toEqual(['displayName', 'email', 'faculty', 'id', 'role']);
     expect(result.token).toBe('jwt-token');
   });
 
+});
+
+describe('login – zusätzliche LDAP-Attribute (nur Anzeige)', () => {
+  const ATTRS = { ou: ['BIF'], memberOf: ['BIF5D3'] };
+
+  test('speichert die Attribute beim LDAP-Login', async () => {
+    authService.authenticateLDAP.mockResolvedValue({
+      authenticated: true, displayName: LDAP_DISPLAY_NAME, profileReadStatus: 'ok', ldapAttributes: ATTRS,
+    });
+    await login({ email: 'if24b032', password: 'secret' });
+    expect(userRepository.updateLdapAttributes).toHaveBeenCalledWith('u-new', ATTRS);
+  });
+
+  test('ohne Attribute wird nichts gespeichert', async () => {
+    await login({ email: 'if24b032', password: 'secret' });
+    expect(userRepository.updateLdapAttributes).not.toHaveBeenCalled();
+  });
+
+  test('ein Speicherfehler verhindert den Login nicht', async () => {
+    authService.authenticateLDAP.mockResolvedValue({
+      authenticated: true, displayName: LDAP_DISPLAY_NAME, profileReadStatus: 'ok', ldapAttributes: ATTRS,
+    });
+    userRepository.updateLdapAttributes.mockRejectedValue(new Error('db down'));
+    await expect(login({ email: 'if24b032', password: 'secret' })).resolves.toMatchObject({ token: 'jwt-token' });
+  });
 });

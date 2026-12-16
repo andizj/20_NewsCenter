@@ -2,10 +2,15 @@ const userRepository = require("../repositories/userRepository");
 const tagRepository = require("../repositories/tagRepository");
 const authService = require("./authService");
 const { normalizeEmail } = require("../utils/validators");
-const { parseStudentId } = require("../utils/studentIdParser");
+const { parseStudentId, getFacultyName } = require("../utils/studentIdParser");
 const { calculateSemester } = require("../utils/semester");
+const { parseStudyGroup } = require("../utils/ldapGroups");
 
-const ALLOWED_ROLES = ["STUDENT", "EMPLOYEE"];
+// Lokal registrierte Konten sind weder Studierende noch Mitarbeitende.
+const LOCAL_ACCOUNT_ROLE = "EXTERNAL";
+// FH-Angehörige melden sich per LDAP an – lokale Registrierung mit FH-Adresse
+// ist gesperrt (sonst könnte man fremde FH-Konten vorab belegen).
+const FH_EMAIL_REGEX = /@([a-z0-9-]+\.)*technikum-wien\.at$/i;
 // Placeholder hash that signals the user is LDAP-only (no local login allowed).
 const LDAP_DUMMY_HASH = "$2b$10$INVALID_LOCAL_LOGIN_FOR_LDAP_USER_0000000";
 // Regex that matches Technikum Wien student IDs (e.g. "if22b001").
@@ -13,16 +18,15 @@ const STUDENT_ID_REGEX = /^[a-zA-Z]{2}\d{2}[a-zA-Z]\d{3}$/;
 
 /**
  * Creates a new local user account.
+ * The role is always EXTERNAL and set server-side – a client-supplied role is ignored.
  * Throws { status, message } for expected validation / conflict errors.
  */
-async function createUser({ displayName, email, password, role }) {
-  const normalizedRole = (role || "STUDENT").trim().toUpperCase();
-
-  if (!ALLOWED_ROLES.includes(normalizedRole))
-    throw { status: 400, message: "Invalid role" };
-
+async function createUser({ displayName, email, password }) {
   if (!displayName?.trim() || !email || !password)
     throw { status: 400, message: "displayName, email and password are required" };
+
+  if (FH_EMAIL_REGEX.test(String(email).trim()))
+    throw { status: 400, message: "FH-Angehörige melden sich direkt mit ihrer FH-Kennung an – eine Registrierung ist nicht nötig." };
 
   if (password.length < 8)
     throw { status: 400, message: "Password must be at least 8 characters long" };
@@ -34,7 +38,7 @@ async function createUser({ displayName, email, password, role }) {
       displayName: displayName.trim(),
       email: normalizeEmail(email),
       passwordHash,
-      role: normalizedRole,
+      role: LOCAL_ACCOUNT_ROLE,
     });
   } catch (err) {
     if (err.code === "23505") throw { status: 409, message: "Email already exists" };
@@ -74,6 +78,10 @@ async function getMyProfile(userId) {
   if (!user) throw { status: 404, message: "User not found" };
 
   const profile = await userRepository.findProfileById(userId);
+  // Auch bestehende Profile ohne erneuten Login anhand der bestätigten Codes
+  // erkennen. Die technische Rolle bleibt unverändert; Mitarbeiter sind ausgeschlossen.
+  const parsed = parseStudentId(profile?.studentId);
+  const isCourse = user.role === "STUDENT" && parsed.degree === "Lehrgang";
 
   return {
     id: user.id,
@@ -81,10 +89,22 @@ async function getMyProfile(userId) {
     email: user.email,
     role: user.role,
     studyProgram: profile?.studyProgram ?? null,
-    degree: profile?.degree ?? null,
+    degree: isCourse ? "Lehrgang" : profile?.degree === "Lehrgang" ? "unbekannt" : profile?.degree ?? null,
     studyStartYear: profile?.studyStartYear ?? null,
     currentSemester: calculateSemester(profile?.studyStartYear ?? null),
+    faculty: profile?.faculty ?? null,
+    facultyName: getFacultyName(profile?.faculty),
+    // Weitere LDAP-Attribute, nur zur Anzeige (keine Logik darauf).
+    ldapAttributes: profile?.ldapAttributes ?? null,
+    // Verband/Gruppe aus den LDAP-Gruppen (z.B. BIF5D3 → D / 3); null wenn unbekannt.
+    ...studyGroupFields(profile?.ldapAttributes),
   };
+}
+
+/** Verband/Gruppe aus memberOf + employeeType ableiten (siehe utils/ldapGroups). */
+function studyGroupFields(ldapAttributes) {
+  const parsed = parseStudyGroup(ldapAttributes?.memberOf, ldapAttributes?.employeeType?.[0]);
+  return { verband: parsed?.verband ?? null, group: parsed?.group ?? null };
 }
 
 /**
@@ -95,15 +115,18 @@ async function getMyProfile(userId) {
  * @param {string} ldapUsername
  * @returns {{ studentId: string, studyProgram: string, degree: string, studyStartYear: number }|null}
  */
-function deriveProfile(ldapUsername) {
+function deriveProfile(ldapUsername, role) {
   const parsed = parseStudentId(ldapUsername);
   if (!parsed.valid) return null;
+  if (parsed.degree === "Lehrgang" && role !== "STUDENT") return null;
 
   return {
     studentId: parsed.studentId,
     studyProgram: parsed.studyProgram,
     degree: parsed.degree,
     studyStartYear: parsed.studyStartYear,
+    // Unbekannte Kürzel haben keine Fakultät → NULL statt "unbekannt" speichern.
+    faculty: parsed.faculty === "unbekannt" ? null : parsed.faculty,
   };
 }
 
@@ -128,6 +151,7 @@ async function login({ email: emailInput, password }) {
 
   let isAuthenticated = false;
   let authUser = null;
+  let ldapIdentity = null;
 
   // --- Step 1: Local DB check (bcrypt) ---
   const dbUser = await userRepository.findByEmail(userEmail);
@@ -148,7 +172,6 @@ async function login({ email: emailInput, password }) {
       ? normalizedEmail.split("@")[0]
       : normalizedEmail;
 
-    let ldapIdentity;
     try {
       ldapIdentity = await authService.authenticateLDAP(ldapUsername, password);
       isAuthenticated = true;
@@ -162,11 +185,11 @@ async function login({ email: emailInput, password }) {
       const displayName = ldapIdentity?.profileReadStatus === "ok" && typeof ldapIdentity.displayName === "string"
         ? ldapIdentity.displayName.trim() : "";
       // Profil aus der Kennung ableiten (Studiengang, Abschluss, Studienbeginn).
-      const profile = deriveProfile(ldapUsername);
+      const role = dbUser?.role ?? (STUDENT_ID_REGEX.test(ldapUsername) ? "STUDENT" : "EMPLOYEE");
+      const profile = deriveProfile(ldapUsername, role);
 
       // JIT provisioning: create DB record on first LDAP login.
       if (!dbUser) {
-        const role = STUDENT_ID_REGEX.test(ldapUsername) ? "STUDENT" : "EMPLOYEE";
         authUser = await userRepository.create({
           // Empty is deliberately "not available", never a guessed name/kennung.
           displayName,
@@ -175,20 +198,34 @@ async function login({ email: emailInput, password }) {
           role,
           ...(profile || {}),
         });
+        authUser = { ...authUser, faculty: authUser.faculty ?? profile?.faculty ?? null };
       } else {
         authUser = dbUser;
         // Profildaten bei jedem LDAP-Login nachführen – ausschließlich für
         // LDAP-Konten, lokale Benutzerkonten bleiben unverändert.
         if (!isLocalUser) {
-          if (profile) await userRepository.updateProfile(dbUser.id, profile);
+          if (profile) {
+            await userRepository.updateProfile(dbUser.id, profile);
+            authUser = { ...authUser, faculty: profile.faculty };
+          }
           if (displayName) {
             const updated = await userRepository.updateLdapDisplayName(dbUser.id, displayName);
             if (!updated) throw { status: 404, message: "User not found" };
             // Use the fresh DB row; the pre-login display_name must not shadow it.
-            authUser = updated;
+            authUser = { ...updated, faculty: authUser.faculty ?? null };
           }
         }
       }
+    }
+  }
+
+  // Zusätzliche LDAP-Attribute nur für LDAP-Konten speichern (nur Anzeige).
+  // Ein Fehler hier darf den Login nicht verhindern.
+  if (isAuthenticated && authUser && !isLocalUser && ldapIdentity?.ldapAttributes) {
+    try {
+      await userRepository.updateLdapAttributes(authUser.id, ldapIdentity.ldapAttributes);
+    } catch {
+      console.error("[Auth] Storing LDAP attributes failed");
     }
   }
 
@@ -200,6 +237,7 @@ async function login({ email: emailInput, password }) {
     id: authUser.id,
     email: authUser.email,
     role: authUser.role,
+    faculty: authUser.faculty ?? null,
   });
 
   return {
@@ -210,6 +248,7 @@ async function login({ email: emailInput, password }) {
       email: authUser.email,
       displayName: authUser.display_name ?? authUser.displayName ?? "",
       role: authUser.role,
+      faculty: authUser.faculty ?? null,
     },
   };
 }

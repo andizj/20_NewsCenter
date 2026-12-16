@@ -1,26 +1,41 @@
 const axios = require("axios");
-const { Ollama } = require("ollama");
-const ollama = new Ollama({
-  host: "http://host.docker.internal:11434",
-});
+const llmService = require("./llmService");
 const messageRepository = require("../repositories/messageRepository");
+const { isKnownFaculty } = require("../utils/studentIdParser");
 
 const ALLOWED_TARGET_ROLES = ["ALL", "STUDENT", "EMPLOYEE"];
 const THESAURUS_API = "https://www.openthesaurus.de/synonyme/search";
 
+
 /**
- * Creates a new message and returns it.
- * Broadcasting to SSE clients happens AFTER the tag is assigned (in the route layer),
- * so the full message including tags is available at that point.
- *
- * @param {{ authorId: string, targetRole: string, title: string, body: string }} payload
+ * Validiert die Ziel-Fakultäten einer Nachricht.
+ * Leer/fehlend = alle Fakultäten. Unbekannte Schlüssel → 400.
+ * @returns {string[]} eindeutige, gültige Fakultätsschlüssel
  */
-async function createMessage({ authorId, targetRole, title, body }) {
+function normalizeTargetFaculties(targetFaculties) {
+  if (targetFaculties === undefined || targetFaculties === null) return [];
+  if (!Array.isArray(targetFaculties) || targetFaculties.some((f) => typeof f !== "string"))
+    throw { status: 400, message: "targetFaculties muss eine Liste von Fakultäten sein." };
+
+  const unique = [...new Set(targetFaculties.map((f) => f.trim()).filter(Boolean))];
+  const unknown = unique.filter((f) => !isKnownFaculty(f));
+  if (unknown.length)
+    throw { status: 400, message: `Unbekannte Fakultät: ${unknown.join(", ")}` };
+  return unique;
+}
+
+async function createMessage({ authorId, targetRole, targetFaculties, title, body }) {
   if (!title || !body)
     throw { status: 400, message: "Bitte Titel und Text angeben." };
 
   const finalTargetRole = ALLOWED_TARGET_ROLES.includes(targetRole) ? targetRole : "ALL";
-  return messageRepository.create({ authorId, targetRole: finalTargetRole, title, body });
+  return messageRepository.create({
+    authorId,
+    targetRole: finalTargetRole,
+    targetFaculties: normalizeTargetFaculties(targetFaculties),
+    title,
+    body,
+  });
 }
 
 const MAX_TAGS_PER_MESSAGE = 3;
@@ -37,14 +52,6 @@ function mapTagInsertError(err) {
   return err;
 }
 
-/**
- * Assigns a tag to an existing message.
- * Throws 400 if tagId is missing or the message already has the maximum
- * number of tags, 409 if the tag is already assigned.
- *
- * @param {string} messageId
- * @param {string} tagId
- */
 async function addTagToMessage(messageId, tagId) {
   if (!tagId) throw { status: 400, message: "tagId is required" };
   await assertTagLimit(messageId, 1);
@@ -55,14 +62,6 @@ async function addTagToMessage(messageId, tagId) {
   }
 }
 
-/**
- * Assigns up to MAX_TAGS_PER_MESSAGE tags to a message in one step.
- * Duplicates in the list are ignored. Throws 400 for an empty/invalid list or
- * when the limit would be exceeded, 409 if one of the tags is already assigned.
- *
- * @param {string} messageId
- * @param {string[]} tagIds
- */
 async function addTagsToMessage(messageId, tagIds) {
   if (!Array.isArray(tagIds) || tagIds.some((id) => typeof id !== "string" || !id.trim())) {
     throw { status: 400, message: "tagIds must be a list of tag ids" };
@@ -83,22 +82,11 @@ async function getMessageForBroadcast(id) {
   return messageRepository.findByIdAdmin(id);
 }
 
-/**
- * Returns the message feed for a user, optionally filtered by tag.
- *
- * @param {{ userRole: string, userId: string, tag?: string, filter?: string }} param0
- */
-async function getMessages({ userRole, userId, tag, filter }) {
-  return messageRepository.findFiltered({ userRole, userId, tag, filter });
+async function getMessages({ userRole, userFaculty = null, userId, tag, filter }) {
+  return messageRepository.findFiltered({ userRole, userFaculty, userId, tag, filter });
 }
 
-/**
- * Searches messages by a query term, expanding it with synonyms from the
- * openthesaurus.de API. Falls back to the raw term if the API is unavailable.
- *
- * @param {{ query: string, userRole: string }} param0
- */
-async function searchMessages({ query, userRole }) {
+async function searchMessages({ query, userRole, userFaculty = null }) {
   if (!query) throw { status: 400, message: "Search query is required" };
 
   let terms = [query.toLowerCase()];
@@ -116,23 +104,23 @@ async function searchMessages({ query, userRole }) {
   }
 
   terms = [...new Set(terms)];
-  return messageRepository.search({ terms, userRole });
+  return messageRepository.search({ terms, userRole, userFaculty });
 }
 
 /**
  * Returns a single message by UUID, checking the user's role.
  * Throws 404 if not found or not visible for this role.
  *
- * @param {{ id: string, userRole: string }} param0
+ * @param {{ id: string, userRole: string, userFaculty?: string|null }} param0
  */
-async function getMessageById({ id, userRole }) {
-  const message = await messageRepository.findById(id, userRole);
+async function getMessageById({ id, userRole, userFaculty = null }) {
+  const message = await messageRepository.findById(id, userRole, userFaculty);
   if (!message) throw { status: 404, message: "Message not found" };
   return message;
 }
 
-async function summarizeMessage({ id, userRole }) {
-  const message = await messageRepository.findById(id, userRole);
+async function summarizeMessage({ id, userRole, userFaculty = null, llmSelection }) {
+  const message = await messageRepository.findById(id, userRole, userFaculty);
 
   if (!message) {
     throw { status: 404, message: "Message not found" };
@@ -156,19 +144,9 @@ Nachricht:
 ${message.body}
 `;
 
-  const response = await ollama.chat({
-    model: process.env.OLLAMA_MODEL || "llama3",
-    messages: [
-      {
-        role: "user",
-        content: prompt,
-      },
-    ],
-  });
+  const summary = await llmService.generateText(prompt, llmSelection);
 
-  return {
-    summary: response.message.content,
-  };
+  return { summary };
 }
 
 

@@ -55,10 +55,27 @@ beforeEach(() => {
     studyProgram: 'Informatik',
     degree: 'Bachelor',
     studyStartYear: 2024,
+    faculty: 'compsci',
   });
 });
 
 describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
+
+  test('erkennt einen bestätigten Lehrgang auch bei einem alten unbekannten Abschluss', async () => {
+    userRepository.findProfileById.mockResolvedValue({
+      studentId: 'pw24l001', studyProgram: 'Web-Development', degree: 'unbekannt', faculty: 'academy',
+    });
+    const res = await get('/api/v1/users/me', signToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ degree: 'Lehrgang', studyProgram: 'Web-Development', role: 'STUDENT' });
+  });
+
+  test.each(['EMPLOYEE', 'EXTERNAL'])('klassifiziert %s nicht anhand der Kennung als Lehrgang', async role => {
+    userRepository.findById.mockResolvedValue({ id: USER_ID, role });
+    userRepository.findProfileById.mockResolvedValue({ studentId: 'pw24l001', degree: 'unbekannt' });
+    const res = await get('/api/v1/users/me', signToken({ role }));
+    expect((await res.json()).degree).not.toBe('Lehrgang');
+  });
 
   test('gibt Konto- und Profilfelder plus dynamisches Semester zurück', async () => {
     const res = await get('/api/v1/users/me', signToken());
@@ -70,10 +87,15 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
       'degree',
       'displayName',
       'email',
+      'faculty',
+      'facultyName',
+      'group',
       'id',
+      'ldapAttributes',
       'role',
       'studyProgram',
       'studyStartYear',
+      'verband',
     ]);
     expect(body).toEqual({
       id: USER_ID,
@@ -84,6 +106,11 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
       degree: 'Bachelor',
       studyStartYear: 2024,
       currentSemester: calculateSemester(2024),
+      faculty: 'compsci',
+      facultyName: 'Computer Science & Applied Mathematics',
+      ldapAttributes: null,
+      verband: null,
+      group: null,
     });
     expect(typeof body.currentSemester).toBe('number');
     expect(userRepository.findById).toHaveBeenCalledWith(USER_ID);
@@ -117,6 +144,21 @@ describe('GET /api/v1/users/me – erfolgreiche Abfragen', () => {
 
 });
 
+describe('GET /api/v1/users/me – Verband/Gruppe aus LDAP-Gruppen', () => {
+  test('leitet Verband und Gruppe aus memberOf ab', async () => {
+    userRepository.findProfileById.mockResolvedValue({
+      studentId: 'if24b032', studyProgram: 'Informatik', degree: 'Bachelor', studyStartYear: 2024,
+      faculty: 'compsci',
+      ldapAttributes: { employeeType: ['BIF'], memberOf: ['TW_STD', 'BIF4D3', 'BIF5', 'BIF5D', 'BIF5D3'] },
+    });
+
+    const body = await (await get('/api/v1/users/me', signToken())).json();
+
+    expect(body.verband).toBe('D');
+    expect(body.group).toBe('3');
+  });
+});
+
 describe('GET /api/v1/users/me – Benutzer ohne Profildaten', () => {
 
   test('lokales Konto ohne Kennung: alle Profilfelder null', async () => {
@@ -140,6 +182,11 @@ describe('GET /api/v1/users/me – Benutzer ohne Profildaten', () => {
       degree: null,
       studyStartYear: null,
       currentSemester: null,
+      faculty: null,
+      facultyName: null,
+      ldapAttributes: null,
+      verband: null,
+      group: null,
     });
   });
 

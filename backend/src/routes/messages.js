@@ -71,6 +71,7 @@ module.exports = (broadcaster) => {
       const results = await messageService.searchMessages({
         query: (req.query.q || "").trim().toLowerCase(),
         userRole: req.user.role,
+        userFaculty: req.user.faculty,
       });
       return res.json(results);
     } catch (err) {
@@ -83,6 +84,7 @@ module.exports = (broadcaster) => {
     try {
       const messages = await messageService.getMessages({
         userRole: req.user.role,
+        userFaculty: req.user.faculty,
         userId: req.user.id,
         tag: req.query.tag,
         filter: req.query.filter,
@@ -99,6 +101,9 @@ module.exports = (broadcaster) => {
       const summary = await messageService.summarizeMessage({
         id: req.params.id,
         userRole: req.user.role,
+        userFaculty: req.user.faculty,
+        llmSelection: req.body?.provider === undefined && req.body?.model === undefined
+          ? undefined : { provider: req.body?.provider, model: req.body?.model },
       });
 
       return res.json(summary);
@@ -113,6 +118,7 @@ module.exports = (broadcaster) => {
       const message = await messageService.getMessageById({
         id: req.params.id,
         userRole: req.user.role,
+        userFaculty: req.user.faculty,
       });
       return res.json(message);
     } catch (err) {

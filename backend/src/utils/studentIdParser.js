@@ -1,21 +1,25 @@
 /**
  * Kennungsparser für Studierendenkennungen der FH Technikum Wien.
  *
- * Format (bestätigt): <Studiengangskürzel><2-stelliges Jahr><Abschlussbuchstabe><3-stellige Nummer>
+ * Format: <Studiengangskürzel><2-stelliges Jahr><Abschlussbuchstabe><3-stellige Nummer>
  * Beispiel: if24b032 → "if" | "24" | "b" | "032"
  *
- * Reine Funktion – keine Abhängigkeit von LDAP, Auth, JWT oder Datenbank.
  */
 
-const { studyPrograms: STUDY_PROGRAMS, degrees: DEGREES } = require("../config/studyPrograms.json");
+const {
+  studyPrograms: STUDY_PROGRAMS,
+  degrees: DEGREES,
+  faculties: FACULTIES,
+  coursePrograms: COURSE_PROGRAMS,
+} = require("../config/studyPrograms.json");
+
+/** Studiengangskürzel (z.B. "BIF") → Fakultätsschlüssel (z.B. "compsci"). */
+const PROGRAM_TO_FACULTY = Object.fromEntries(
+  Object.entries(FACULTIES).flatMap(([key, { programs }]) => programs.map((p) => [p, key]))
+);
 
 const STUDENT_ID_REGEX = /^[a-zA-Z]{2}\d{2}[a-zA-Z]\d{3}$/;
 
-// Zuordnungen stammen aus config/studyPrograms.json (Studiengangsliste der FH).
-// Schlüssel ist der FH-Code aus Abschlussbuchstabe + Studiengangskürzel,
-// z.B. if24b032 → "BIF". Das Kürzel allein ist nicht eindeutig
-// (BSE = Sports Engineering & Ergonomics, MSE = Software Engineering).
-// Alles, was nicht in der Datei steht → "unbekannt".
 const UNKNOWN = "unbekannt";
 
 /** Eigene Einträge nachschlagen (kein Treffer über Object.prototype, z.B. "constructor"). */
@@ -23,15 +27,7 @@ function lookup(table, key) {
   return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : UNKNOWN;
 }
 
-/**
- * Werte ein Studierendenkennung aus und leitet Profilinformationen ab.
- *
- * @param {string} rawId - z.B. "if24b032" (Groß-/Klein egal, Leerzeichen erlaubt)
- * @returns {{ valid: false, studentId: string|null }
- *         | { valid: true, studentId: string, studyProgramCode: string,
- *             studyProgram: string, studyStartYear: number,
- *             degreeCode: string, degree: string, number: string }}
- */
+
 function parseStudentId(rawId) {
   const trimmed = typeof rawId === "string" ? rawId.trim().toLowerCase() : null;
   const studentId = trimmed || null;
@@ -45,17 +41,38 @@ function parseStudentId(rawId) {
   const degreeCode = studentId.slice(4, 5);
   const number = studentId.slice(5, 8);
   const programKey = `${degreeCode}${studyProgramCode}`.toUpperCase();
+  const studyProgram = lookup(STUDY_PROGRAMS, programKey);
+  const degree = lookup(DEGREES, degreeCode.toUpperCase());
+  // Nur explizit bestätigte Codes, niemals ein Fallback für unbekannte Abschlüsse.
+  const isCourse = degree === UNKNOWN && studyProgram !== UNKNOWN && COURSE_PROGRAMS.includes(programKey);
 
   return {
     valid: true,
     studentId,
     studyProgramCode,
-    studyProgram: lookup(STUDY_PROGRAMS, programKey),
+    studyProgram,
     studyStartYear: 2000 + Number(yearPart),
     degreeCode,
-    degree: lookup(DEGREES, degreeCode.toUpperCase()),
+    degree: isCourse ? "Lehrgang" : degree,
     number,
+    faculty: lookup(PROGRAM_TO_FACULTY, programKey),
   };
 }
 
-module.exports = { parseStudentId };
+/** Anzeigename einer konfigurierten Fakultät, sonst null. */
+function getFacultyName(facultyKey) {
+  if (!facultyKey || !Object.prototype.hasOwnProperty.call(FACULTIES, facultyKey)) return null;
+  return FACULTIES[facultyKey].name;
+}
+
+/** true, wenn der Schlüssel eine konfigurierte Fakultät ist. */
+function isKnownFaculty(facultyKey) {
+  return typeof facultyKey === "string" && Object.prototype.hasOwnProperty.call(FACULTIES, facultyKey);
+}
+
+/** Alle Fakultäten für Auswahllisten: [{ key, name }]. */
+function listFaculties() {
+  return Object.entries(FACULTIES).map(([key, { name }]) => ({ key, name }));
+}
+
+module.exports = { parseStudentId, getFacultyName, isKnownFaculty, listFaculties };

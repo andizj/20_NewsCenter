@@ -15,7 +15,22 @@ describe('studentIdParser', () => {
         degreeCode: 'b',
         degree: 'Bachelor',
         number: '032',
+        faculty: 'compsci',
       });
+    });
+
+    test('ordnet Studiengänge der richtigen Fakultät zu', () => {
+      expect(parseStudentId('el24b001').faculty).toBe('electronic');
+      expect(parseStudentId('mb24b001').faculty).toBe('industrial');
+      expect(parseStudentId('be24b001').faculty).toBe('lifescience');
+      expect(parseStudentId('se24m001').faculty).toBe('compsci');
+      expect(parseStudentId('xy24b001').faculty).toBe('unbekannt');
+    });
+
+    test('jedes Kürzel gehört höchstens zu einer Fakultät', () => {
+      const { faculties } = require('../src/config/studyPrograms.json');
+      const all = Object.values(faculties).flatMap((f) => f.programs);
+      expect(new Set(all).size).toBe(all.length);
     });
 
     test('akzeptiert Großschreibung und Leerzeichen', () => {
@@ -75,8 +90,23 @@ describe('studentIdParser', () => {
       expect(parseStudentId('if24m032')).toMatchObject({ studyProgram: 'unbekannt', degree: 'Master' });
     });
 
-    test('liefert für Lehrgänge den Namen, aber keinen Abschluss', () => {
-      expect(parseStudentId('pw24l001')).toMatchObject({ studyProgram: 'Web-Development', degree: 'unbekannt' });
+    test('klassifiziert bestätigte Lehrgänge eindeutig', () => {
+      expect(parseStudentId('pw24l001')).toMatchObject({ studyProgram: 'Web-Development', degree: 'Lehrgang', faculty: 'academy' });
+    });
+
+    test.each(['xy24l001', 'if24x032', 'am24e001', 'al24e001', 'ay24l001', 'm.mustermann'])(
+      'klassifiziert unbekannte und andere Kennungen nicht als Lehrgang: %s', id => {
+        expect(parseStudentId(id).degree).not.toBe('Lehrgang');
+      }
+    );
+
+    test('Lehrgang-Positivliste enthält nur bereits zugeordnete Academy-Codes', () => {
+      const { coursePrograms, studyPrograms, faculties } = require('../src/config/studyPrograms.json');
+      expect(new Set(coursePrograms).size).toBe(coursePrograms.length);
+      coursePrograms.forEach(code => {
+        expect(studyPrograms).toHaveProperty(code);
+        expect(faculties.academy.programs).toContain(code);
+      });
     });
 
     test('fällt nicht auf Object.prototype-Schlüssel herein', () => {

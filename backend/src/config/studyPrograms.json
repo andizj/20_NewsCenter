@@ -3,6 +3,12 @@
     "B": "Bachelor",
     "M": "Master"
   },
+  "coursePrograms": [
+    "LBK", "LBN", "LBU", "LDO", "LDP", "LDQ",
+    "LHA", "LHS", "LHZ", "LIO", "LIP", "LIQ",
+    "LPA", "LPJ", "LPN", "LPP", "LPW", "LRA",
+    "LRN", "LRZ", "LUE", "LUN", "LUX"
+  ],
   "studyPrograms": {
     "BBE": "Biomedical Engineering",
     "BEE": "Erneuerbare Energien",
@@ -71,5 +77,87 @@
     "MTM": "Innovations- und Technologiemanagement",
     "MUT": "Ökotoxikologie & Umweltmanagement",
     "MWI": "Wirtschaftsinformatik"
+  },
+  "faculties": {
+    "compsci": {
+      "name": "Computer Science & Applied Mathematics",
+      "programs": [
+        "BIF",
+        "BWI",
+        "MAD",
+        "MCT",
+        "MCS",
+        "MQE",
+        "MSE",
+        "MWI"
+      ]
+    },
+    "electronic": {
+      "name": "Electronic Engineering & Entrepreneurship",
+      "programs": [
+        "BEL",
+        "BIC",
+        "MES",
+        "MIO",
+        "MLE"
+      ]
+    },
+    "industrial": {
+      "name": "Industrial Engineering",
+      "programs": [
+        "BEE",
+        "BIW",
+        "BMB",
+        "BMR",
+        "BHE",
+        "MIB",
+        "MTM",
+        "MGT",
+        "MMB",
+        "MEE",
+        "MRE"
+      ]
+    },
+    "lifescience": {
+      "name": "Life Science Engineering",
+      "programs": [
+        "BBE",
+        "BUB",
+        "BSE",
+        "MGR",
+        "MME",
+        "MST",
+        "MTE",
+        "MUT"
+      ]
+    },
+    "academy": {
+      "name": "Technikum Wien Academy",
+      "programs": [
+        "LBK",
+        "LBN",
+        "LBU",
+        "LDO",
+        "LDP",
+        "LDQ",
+        "LHA",
+        "LHS",
+        "LHZ",
+        "LIO",
+        "LIP",
+        "LIQ",
+        "LPA",
+        "LPJ",
+        "LPN",
+        "LPP",
+        "LPW",
+        "LRA",
+        "LRN",
+        "LRZ",
+        "LUE",
+        "LUN",
+        "LUX"
+      ]
+    }
   }
 }

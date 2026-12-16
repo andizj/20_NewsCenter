@@ -1,9 +1,10 @@
 -- Demo users
-INSERT INTO users (email, display_name, password_hash)
+-- Lokale Demo-Konten (weder Studierende noch Mitarbeitende) → EXTERNAL
+INSERT INTO users (email, display_name, password_hash, role)
 VALUES
- ('alice@example.com','Alice','x'),
- ('bob@example.com','Bob','x'),
- ('carol@example.com','Carol','x');
+ ('alice@example.com','Alice','x','EXTERNAL'),
+ ('bob@example.com','Bob','x','EXTERNAL'),
+ ('carol@example.com','Carol','x','EXTERNAL');
 
 -- Demo tags
 INSERT INTO tags (name, description)

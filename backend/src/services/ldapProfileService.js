@@ -1,6 +1,14 @@
 const ldap = require("ldapjs");
 
 const PROFILE_ATTRIBUTES = ["givenName", "sn", "displayName", "cn", "uid"];
+
+const EXTRA_ATTRIBUTES = [
+  // bestätigt mit Studierenden-Konto (LDAP-Diagnose)
+  "mail", "ou", "employeeType", "memberOf",
+  // vermutlich nur bei Mitarbeitenden – ungetestet
+  "department", "departmentNumber", "title", "o",
+];
+const MAX_VALUES_PER_ATTRIBUTE = 50;
 // Standard RFC 4519 text attributes, as verified by the local LDAP diagnostic.
 const CASE_IGNORE_TYPES = new Set(["uid", "cn", "sn", "givenname", "ou", "o", "dc", "c", "l", "st"]);
 const READ_TIMEOUT_MS = 6000;
@@ -70,7 +78,33 @@ function profileFromEntry(message, parsedBase, username) {
       givenNames[0].toLowerCase() === username.toLowerCase() || surnames[0].toLowerCase() === username.toLowerCase()) {
     return unavailableProfile("missing_name_attributes");
   }
-  return { displayName: `${givenNames[0]} ${surnames[0]}`, profileReadStatus: "ok" };
+  const ldapAttributes = extraAttributesFromEntry(entry);
+  return {
+    displayName: `${givenNames[0]} ${surnames[0]}`,
+    profileReadStatus: "ok",
+    ...(ldapAttributes && { ldapAttributes }),
+  };
+}
+
+/** memberOf-DN "cn=BIF5D3,ou=MirrorGroup,..." → "BIF5D3" (nur Anzeigeformat). */
+function groupName(dn) {
+  const match = /^cn=([^,]+)/i.exec(dn);
+  return match ? match[1] : dn;
+}
+
+
+function extraAttributesFromEntry(entry) {
+  try {
+    const result = {};
+    for (const name of EXTRA_ATTRIBUTES) {
+      let values = attributeValues(entry, name);
+      if (name === "memberOf") values = values.map(groupName);
+      if (values.length) result[name] = values.slice(0, MAX_VALUES_PER_ATTRIBUTE);
+    }
+    return Object.keys(result).length ? result : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Read only the entry used for the successful bind, on the same connection.
@@ -102,7 +136,7 @@ function readOwnProfile(client, bindDN, username, { signal } = {}) {
       client.search(bindDN, {
         scope: "base",
         filter: "(objectClass=*)",
-        attributes: PROFILE_ATTRIBUTES.slice(),
+        attributes: [...PROFILE_ATTRIBUTES, ...EXTRA_ATTRIBUTES],
         derefAliases: 0,
         sizeLimit: 1,
         timeLimit: 5,
@@ -133,4 +167,4 @@ function readOwnProfile(client, bindDN, username, { signal } = {}) {
   });
 }
 
-module.exports = { readOwnProfile, unavailableProfile };
+module.exports = { readOwnProfile, unavailableProfile, EXTRA_ATTRIBUTES };

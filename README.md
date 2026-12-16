@@ -20,7 +20,7 @@ The project has three main parts:
 - Notification bell for unread messages
 - Message search with OpenThesaurus synonym expansion
 - Server-Sent Events for live feed updates
-- Optional AI-generated message summaries using Ollama and `llama3`
+- Optional AI-generated message summaries via any OpenAI-compatible LLM (local Ollama by default)
 - Swagger API documentation
 
 ## Work in Progress
@@ -51,7 +51,7 @@ Before running any `docker` command, start Docker Desktop and wait until it says
 
 Optional:
 
-- Ollama, only needed for AI message summaries
+- An LLM provider (local Ollama or an API key for a cloud provider), only needed for AI message summaries
 - A PostgreSQL client for optional manual database inspection
 
 You do not need to install Vue CLI globally. The frontend uses the local Vue CLI dependency from `frontend/package.json`.
@@ -206,7 +206,9 @@ These commands are not required to run the project with Docker Compose. Use them
 | File | Covered functions |
 |---|---|
 | `tests/authService.test.js` | `hashPassword`, `comparePassword`, `generateToken` |
-| `tests/messageService.test.js` | `createMessage` (validation, role fallback), `getMessageById` (found / 404) |
+| `tests/messageService.test.js` | `createMessage` (validation, role fallback), `getMessageById` (found / 404), `summarizeMessage` (404, prompt to LLM, error pass-through) |
+| `tests/llmService.test.js` | provider-agnostic LLM call: config defaults, URL/API key/model, error mapping to 503 (auth, model, rate limit, timeout), API key never logged |
+| `tests/llmApi.test.js` | authenticated provider/model catalogues, selected model through the real summary route, separate server keys, no credential exposure |
 | `tests/studentIdParser.test.js` | `parseStudentId` (valid IDs, unknown codes, invalid formats) |
 | `tests/semester.test.js` | `calculateSemester` (winter/summer semester, year boundaries, invalid/future input) |
 | `tests/userRepository.profile.test.js` | profile columns in `create`/`updateProfile`/`findProfileById`, migration 001 (idempotent, additive) |
@@ -319,6 +321,8 @@ Important endpoints:
 | `GET` | `/messages/search?q=...` | Search messages |
 | `POST` | `/messages/:id/tags` | Assign tag to message |
 | `POST` | `/messages/:id/summarize` | Generate AI summary |
+| `GET` | `/llm/providers` | Available providers and server-side key configuration status (JWT required) |
+| `GET` | `/llm/models?provider=openai` | Fetch the provider's available model catalogue (JWT required) |
 | `GET` | `/subscribe?token=...` | SSE live feed |
 
 Protected message endpoints require:
@@ -327,21 +331,84 @@ Protected message endpoints require:
 Authorization: Bearer <jwt-token>
 ```
 
-## Optional Ollama Setup
+## Sprint 4: Course Classification (Lehrgang)
 
-Message summaries use Ollama with the `llama3` model. The backend currently expects Ollama at:
+`studyPrograms.json` now has an explicit `coursePrograms` allowlist, taken from the
+existing Academy course assignment. Only known program codes in that list, which
+are neither Bachelor nor Master, produce `degree: "Lehrgang"` (for example the
+synthetic ID `pw24l001` → `LPW` → Web-Development). Unknown degrees, other L/E/H codes,
+and employee accounts are not automatically courses. The technical role stays
+`STUDENT`, so existing message targeting is preserved.
 
-```text
-http://host.docker.internal:11434
-```
+The existing profile columns store the result on LDAP login; no new migration is
+needed. `GET /users/me` also recognizes existing student profiles from their stored
+ID. Settings show **Lehrgang** and **Studienart: Lehrgang**. Add further confirmed
+course codes explicitly to `coursePrograms` and `studyPrograms`; a prefix alone is
+not enough.
 
-Install Ollama, then pull the model:
+## Optional LLM Setup (AI Summaries)
+
+Message summaries are generated through `backend/src/services/llmService.js`, which speaks the
+OpenAI-compatible Chat Completions API, including Anthropic's compatibility layer.
+In **Settings → Message Agent**, choose Ollama, OpenAI, Anthropic (Claude) or Groq, load
+the available models and click **Auswahl speichern**. Only provider/model are saved
+in this browser. Every new summary sends that selection through the existing
+summary endpoint; the backend checks the model against the provider catalogue.
+
+Ollama lists installed models; OpenAI lists text-model families (excluding audio,
+image and embedding models); Anthropic's paginated model catalogue is supported.
+Groq fetches its current models dynamically, excluding inactive, audio and moderation models.
+Unavailable providers report an error rather than displaying a fabricated model list.
+
+| Variable | Description | Default |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI key, server-side only | empty |
+| `ANTHROPIC_API_KEY` | Separate Claude key, server-side only | empty |
+| `GROQ_API_KEY` | Separate Groq key, server-side only | empty |
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` | Preferred defaults; the selector uses the actual catalogue | `gpt-4o-mini` / `claude-haiku-4-5` |
+| `GROQ_MODEL` | Preferred Groq default; a saved model selection takes precedence | `llama-3.3-70b-versatile` |
+| `OLLAMA_BASE_URL` | Local Ollama's OpenAI-compatible endpoint | Docker: `http://host.docker.internal:11434/v1`; local npm: `http://localhost:11434/v1` |
+| `LLM_PROVIDER` | Optional server default: `ollama`, `openai`, `anthropic`, `groq`, `configured` | empty: preserve legacy configuration |
+| `LLM_BASE_URL` / `LLM_API_KEY` | Existing generic OpenAI-compatible configuration; shown as Server-Konfiguration | local Ollama / empty |
+| `LLM_MODEL` | Ollama / legacy model | `llama3.2:3b` |
+| `LLM_TIMEOUT_MS` | Request timeout in milliseconds | `60000` |
+
+With Docker, copy `.env.example` to `.env` in the project root and fill in the values; the root `.env`
+is git-ignored. Without Docker, set the variables in `backend/.env` and use
+`http://localhost:11434/v1` for the Ollama URL. Never commit API keys. Keys are never
+returned by the settings API, stored in the browser or written to application logs.
+The backend Docker build excludes `.env` files. After changing environment values,
+recreate the backend with `docker compose up -d backend` (`restart` is insufficient).
+
+**Groq setup:** set `GROQ_API_KEY` in the server environment described above, then
+open **Settings → Message Agent**, choose **Groq**, select a dynamically loaded model
+and click **Auswahl speichern**. The fixed API base is `https://api.groq.com/openai/v1`:
+models use `GET /models`, and summaries use `POST /chat/completions` with the saved model.
+Groq uses only `GROQ_API_KEY`, independently of the OpenAI, Claude and generic keys.
+Optionally set `LLM_PROVIDER=groq` and `GROQ_MODEL` for requests without a saved selection.
+The model catalogue comes from the API, rather than a hard-coded list; if the preferred
+default is absent, the selector uses an available model (or remains empty).
+
+Default setup with local Ollama:
 
 ```bash
-ollama pull llama3
+ollama pull llama3.2:3b
+ollama pull llama3.2:1b
 ```
 
-All non-AI features work without Ollama. Only `/messages/:id/summarize` will fail if Ollama is not running.
+All non-AI features work without an LLM. If the LLM is unreachable or misconfigured,
+`/messages/:id/summarize` responds with `503`.
+
+**Demo preparation:** start Ollama, install the two models above, configure the
+desired cloud keys on the server and start/rebuild the application. Log in, open
+Settings, save a provider/model and generate a new summary in the feed. A genuine
+course account is needed to demonstrate LDAP course classification; the ID above
+is a test fixture, not a provisioned account.
+
+**Verification (2026-12-16, Sprint 4 completion including Groq):** 308 backend tests and 17 frontend tests passed,
+frontend lint passed, production build passed (existing Browserslist/asset-size
+warnings). Cloud requests use mocks in automated tests; OpenAI/Claude/Groq have not
+been live verified. The earlier local Ollama live probe could not connect to port 11434.
 
 ## Troubleshooting
 

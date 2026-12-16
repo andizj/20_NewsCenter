@@ -42,6 +42,7 @@ describe('userRepository – Profilfelder', () => {
         'Informatik',
         'Bachelor',
         2024,
+        null,
       ]);
       expect(result).toEqual({ id: 'u1', displayName: 'if24b032' });
     });
@@ -62,6 +63,7 @@ describe('userRepository – Profilfelder', () => {
         'alice@example.com',
         'hash',
         'STUDENT',
+        null,
         null,
         null,
         null,
@@ -132,7 +134,7 @@ describe('userRepository – Profilfelder', () => {
       expect(sql).toMatch(/UPDATE users/);
       expect(sql).toContain('student_id       = $2');
       expect(sql).toContain('WHERE id = $1::uuid');
-      expect(params).toEqual(['u1', 'if24b032', 'Informatik', 'Bachelor', 2024]);
+      expect(params).toEqual(['u1', 'if24b032', 'Informatik', 'Bachelor', 2024, null]);
       expect(result).toMatchObject({ studentId: 'if24b032', studyStartYear: 2024 });
     });
 
@@ -158,12 +160,12 @@ describe('userRepository – Profilfelder', () => {
       pool.query.mockResolvedValue({ rows: [{ id: 'u1' }] });
 
       await updateProfile('u1', {});
-      expect(lastQuery()[1]).toEqual(['u1', null, null, null, null]);
+      expect(lastQuery()[1]).toEqual(['u1', null, null, null, null, null]);
     });
   });
 
   describe('findProfileById', () => {
-    test('liest ausschließlich die vier Profilfelder', async () => {
+    test('liest ausschließlich die Profilfelder', async () => {
       const row = {
         studentId: 'if24b032',
         studyProgram: 'Informatik',
@@ -177,7 +179,7 @@ describe('userRepository – Profilfelder', () => {
       const [sql, params] = lastQuery();
       expect(sql).toMatch(/SELECT/);
       sql.match(/AS "\w+"/g).forEach((alias) =>
-        expect(['"studentId"', '"studyProgram"', '"studyStartYear"']).toContain(alias.replace('AS ', ''))
+        expect(['"studentId"', '"studyProgram"', '"studyStartYear"', '"ldapAttributes"']).toContain(alias.replace('AS ', ''))
       );
       expect(sql).toContain('degree');
       expect(sql).toContain('FROM users');

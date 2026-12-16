@@ -87,6 +87,11 @@ describe('Sprint 2 + 3 integration through the actual app', () => {
       degree: 'Bachelor',
       studyStartYear: 2024,
       currentSemester: calculateSemester(2024),
+      faculty: null,
+      facultyName: null,
+      ldapAttributes: null,
+      verband: null,
+      group: null,
     });
   });
 
@@ -134,6 +139,10 @@ describe('Sprint 2 + 3 integration through the actual app', () => {
     expect(swaggerDocument.components.schemas.UserProfile.properties.currentSemester).toBeDefined();
     expect(swaggerDocument.components.schemas.Tag.properties.subscriberCount).toBeDefined();
     expect(swaggerDocument.paths['/messages/tag-suggestions']).toBeDefined();
+    expect(swaggerDocument.paths['/llm/providers'].get.security).toEqual([{ BearerAuth: [] }]);
+    expect(swaggerDocument.paths['/llm/models'].get.security).toEqual([{ BearerAuth: [] }]);
+    expect(swaggerDocument.paths['/messages/{id}/summarize'].post.requestBody.content['application/json'].schema)
+      .toEqual({ $ref: '#/components/schemas/LlmSelection' });
     expect(Object.keys(swaggerDocument.paths).some(path => path.startsWith('/api/v1'))).toBe(false);
     expect(swaggerDocument.paths['/subscribe'].servers[0].url).not.toContain('/api/v1');
   });

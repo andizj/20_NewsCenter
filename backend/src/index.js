@@ -16,6 +16,11 @@ const broadcaster = (data) => {
     if (data.targetRole !== "ALL" && data.targetRole !== client.role) {
       return;
     }
+    // Fakultäts-Targeting: leere Liste = alle Fakultäten
+    const faculties = data.targetFaculties || [];
+    if (faculties.length && !faculties.includes(client.faculty)) {
+      return;
+    }
 
     client.res.write(`data: ${JSON.stringify(data)}\n\n`);
   });
@@ -23,6 +28,8 @@ const broadcaster = (data) => {
 
 const usersRouter = require("./routes/users");
 const tagsRouter = require("./routes/tags");
+const facultiesRouter = require("./routes/faculties");
+const llmRouter = require("./routes/llm");
 const messagesRouter = require("./routes/messages")(broadcaster);
 
 // CORS – Origin über ENV konfigurierbar; mehrere Origins als kommaseparierte Liste möglich
@@ -53,12 +60,16 @@ setupSwagger(app, { port, apiPrefix: API_PREFIX });
 // Versionierte API-Routen
 app.use(`${API_PREFIX}/users`, usersRouter);
 app.use(`${API_PREFIX}/tags`, tagsRouter);
+app.use(`${API_PREFIX}/faculties`, facultiesRouter);
 app.use(`${API_PREFIX}/messages`, messagesRouter);
+app.use(`${API_PREFIX}/llm`, llmRouter);
 
 // Bestehende Clients können dieselben Router weiterhin ohne Prefix verwenden.
 app.use("/users", usersRouter);
 app.use("/tags", tagsRouter);
+app.use("/faculties", facultiesRouter);
 app.use("/messages", messagesRouter);
+app.use("/llm", llmRouter);
 
 // SSE bleibt absichtlich außerhalb des /api/v1-Prefixes,
 // da EventSource im Browser keine custom Headers unterstützt.
@@ -91,6 +102,7 @@ app.get("/subscribe", (req, res) => {
     res,
     userId: userPayload.userId,
     role: userPayload.role,
+    faculty: userPayload.faculty ?? null,
   };
   clients.push(newClient);
 
