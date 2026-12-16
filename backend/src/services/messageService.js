@@ -119,7 +119,7 @@ async function getMessageById({ id, userRole, userFaculty = null }) {
   return message;
 }
 
-async function summarizeMessage({ id, userRole, userFaculty = null }) {
+async function summarizeMessage({ id, userRole, userFaculty = null, llmSelection }) {
   const message = await messageRepository.findById(id, userRole, userFaculty);
 
   if (!message) {
@@ -144,7 +144,7 @@ Nachricht:
 ${message.body}
 `;
 
-  const summary = await llmService.generateText(prompt);
+  const summary = await llmService.generateText(prompt, llmSelection);
 
   return { summary };
 }

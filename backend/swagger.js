@@ -78,13 +78,21 @@ function setupSwagger(app, { port, apiPrefix }) {
             },
             degree: {
               type: "string", nullable: true, example: "Bachelor",
-              description: "Aus der Kennung abgeleitet, sonst null",
+              description: "Bachelor, Master oder Lehrgang (nur bestätigte coursePrograms-Codes und Rolle STUDENT); unbekannt/null bei fehlender Zuordnung",
             },
             studyStartYear: { type: "integer", nullable: true, example: 2024 },
             currentSemester: {
               type: "integer", nullable: true, example: 5,
               description: "Dynamisch berechnet, nicht gespeichert",
             },
+          },
+        },
+        LlmSelection: {
+          type: "object",
+          required: ["provider", "model"],
+          properties: {
+            provider: { type: "string", enum: ["ollama", "openai", "anthropic", "groq", "configured"] },
+            model: { type: "string", example: "gpt-4o-mini" },
           },
         },
       },
@@ -459,15 +467,69 @@ function setupSwagger(app, { port, apiPrefix }) {
           },
         },
       },
+      "/llm/providers": {
+        get: {
+          tags: ["LLM"],
+          summary: "KI-Anbieter und serverseitigen Konfigurationsstatus abrufen",
+          description: "Enthält ausschließlich Anbieter-ID, Name, configured und defaultModel sowie defaultProvider. Niemals Keys, maskierte Keys oder Endpunkte.",
+          security: [{ BearerAuth: [] }],
+          responses: {
+            200: {
+              description: "Öffentliche Anbieterinformationen",
+              content: { "application/json": { schema: {
+                type: "object",
+                properties: {
+                  defaultProvider: { type: "string" },
+                  providers: { type: "array", items: { type: "object", properties: {
+                    id: { type: "string" }, name: { type: "string" },
+                    configured: { type: "boolean" }, defaultModel: { type: "string" },
+                  } } },
+                },
+              } } },
+            },
+            401: { description: "Nicht authentifiziert" },
+          },
+        },
+      },
+      "/llm/models": {
+        get: {
+          tags: ["LLM"],
+          summary: "Verfügbare Modelle beim Anbieter abrufen",
+          description: "Ollama: installierte Modelle; OpenAI: Textmodell-Familien ohne Audio/Bild/Embedding; Anthropic: paginierter Modellkatalog; Groq: aktive Textmodelle dynamisch über https://api.groq.com/openai/v1/models, Audio- und Moderationsmodelle werden ausgefiltert. Credentials kommen ausschließlich vom Server.",
+          security: [{ BearerAuth: [] }],
+          parameters: [{ name: "provider", in: "query", schema: { type: "string", enum: ["ollama", "openai", "anthropic", "groq", "configured"] } }],
+          responses: {
+            200: {
+              description: "Modellkatalog",
+              content: { "application/json": { schema: {
+                type: "object",
+                properties: {
+                  provider: { type: "string" }, defaultModel: { type: "string", nullable: true },
+                  models: { type: "array", items: { type: "object", properties: {
+                    id: { type: "string" }, name: { type: "string" },
+                  } } },
+                },
+              } } },
+            },
+            400: { description: "Unbekannter Anbieter" },
+            401: { description: "Nicht authentifiziert" },
+            503: { description: "Key fehlt/ungültig oder Modellkatalog nicht erreichbar" },
+          },
+        },
+      },
       "/messages/{id}/summarize": {
         post: {
           tags: ["Messages"],
           summary: "KI-Zusammenfassung einer Nachricht generieren (Auth required)",
-          description: "Generiert eine kurze KI-Zusammenfassung (max. 3 Sätze) der Nachricht über eine OpenAI-kompatible LLM-API (z.B. Ollama, OpenAI, Anthropic, Mistral). Anbieter, API-Key und Modell werden über LLM_BASE_URL, LLM_API_KEY und LLM_MODEL konfiguriert. Nur sichtbar für die Rolle des eingeloggten Users.",
+          description: "Generiert eine kurze KI-Zusammenfassung über den bestehenden OpenAI-kompatiblen Service. Optional provider und model aus den LLM-Einstellungen senden; das Modell wird gegen den Anbieter-Katalog geprüft. Ohne Auswahl gilt der Server-Standard. OpenAI/Claude/Groq verwenden getrennte Server-Keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY). Rollen- und Fakultätssichtbarkeit werden vor dem LLM-Aufruf geprüft.",
           security: [{ BearerAuth: [] }],
           parameters: [
             { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           ],
+          requestBody: {
+            required: false,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/LlmSelection" } } },
+          },
           responses: {
             200: {
               description: "Zusammenfassung",
@@ -480,6 +542,7 @@ function setupSwagger(app, { port, apiPrefix }) {
                 },
               },
             },
+            400: { description: "Ungültige Anbieter-/Modellauswahl" },
             401: { description: "Nicht authentifiziert" },
             404: { description: "Nachricht nicht gefunden" },
             503: { description: "KI-Dienst nicht erreichbar, API-Key ungültig, Modell nicht gefunden oder Timeout" },

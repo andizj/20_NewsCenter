@@ -102,6 +102,8 @@ module.exports = (broadcaster) => {
         id: req.params.id,
         userRole: req.user.role,
         userFaculty: req.user.faculty,
+        llmSelection: req.body?.provider === undefined && req.body?.model === undefined
+          ? undefined : { provider: req.body?.provider, model: req.body?.model },
       });
 
       return res.json(summary);
