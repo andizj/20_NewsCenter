@@ -69,6 +69,7 @@
 <script>
 import api from "../services/api";
 import { getFaculties } from "../services/facultiesService";
+import { getLlmSelection } from "../services/llmSettings";
 
 const MARK_AS_READ_DELAY_MS = 1500;
 const SUMMARY_DISABLED_STORAGE_PREFIX = "newscenter_summary_disabled_";
@@ -197,7 +198,7 @@ export default {
       this.summaryLoading = true;
 
       try {
-        const response = await api.post(`/messages/${this.message.id}/summarize`);
+        const response = await api.post(`/messages/${this.message.id}/summarize`, getLlmSelection() || {});
         if (requestId === this.summaryRequestId && !this.summaryDisabled) {
           this.summary = response.data.summary;
         }

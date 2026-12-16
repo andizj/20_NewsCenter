@@ -159,6 +159,11 @@
 /* Message agent 2-col grid on wider screens */
 .message-agent-grid { display: flex; flex-direction: column; }
 
+.llm-settings { display: grid; gap: 10px; }
+.llm-settings .tag-select { width: 100%; min-width: 0; }
+.llm-settings p { margin: 0; }
+.llm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* Status line (replaces coming-soon for finished features) */
 .agent-status {
   display: flex;
